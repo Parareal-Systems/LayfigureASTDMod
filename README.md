@@ -77,7 +77,7 @@ Paths can begin with `~`, or start at the folder of `cast.json`.
 ## When something looks wrong
 
 - **Look at the portraits first,** in `layfigure_people/portraits`. When something is wrong there, it is wrong in the figure: try the same files in Blender with Layfigure.
-- **White eyes:** the material of the iris is missing. Put it on once more, and export again. In a scene that was made before the add-on was installed, do that for every figure: as of 0.1.0, Layfigure puts the iris of the starter content in the wrong place, and the add-on mends that only for what is loaded after it.
+- **White eyes:** the material of the iris is missing. Put it on once more, and export again. In a scene that was made before the add-on was installed, do that for every figure: an older Layfigure puts the iris of the starter content in the wrong place, and the add-on mends that only for what is loaded after it.
 - **"The picture stays blank":** the graphics card is out of memory. Close other programs that use it.
 - **The game keeps the usual body:** the list of mods says why. `python3 -m people_exporter.check MOD` says it, too, for a folder or a `.zip` (it needs numpy).
 

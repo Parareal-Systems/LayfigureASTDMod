@@ -30,6 +30,6 @@ python3 -m people_exporter.check MOD --game ../and-so-they-did/content
 - **Never change the scene in `ui.py`.** All of that happens in the second Blender.
 - **Hair of strands** is a hidden mesh without faces, and curves beside it that show it, with a material from a modifier. `figure.strands` finds them.
 - **What Blender works out lives only as long as somebody holds it:** keep `evaluated_geometry()` in a variable while its parts are used.
-- **`sheets.py` changes Layfigure's functions while Blender runs,** and none of its files. When Layfigure does it right by itself, take it out.
+- **`sheets.py` changes Layfigure's functions while Blender runs,** and none of its files. It leaves a Layfigure alone that does it right by itself (its branch `eye-layers`).
 
 What the game asks of a body is in its `docs/modding/models.md`, `Figure.Missing` in `game/src/Figure.cs` and `Content.LookAt` in `core/src/ModContent.cs`. When its bones or its motions change, `bones.json` has to follow.

@@ -1,14 +1,15 @@
 """Puts the iris where the eye is, and the white of the eye behind it.
 
-The picture of an eye is made of layers on a square sheet. As of Layfigure 0.1.0 two things go wrong with them:
+The picture of an eye is made of layers on a square sheet. In a Layfigure without keep_layers() two things go wrong with them:
 
 - The iris often comes as a picture of only the upper half of the sheet. Layfigure stretches it over all of the sheet, or
-  cuts the sheet down to it, and then the middle of the eye is white. Of the 1080 layered pictures in the library this was
-  tried on, that happens to 173, all of them eyes.
+  cuts the sheet down to it, and then the middle of the eye is white. Of the 1092 layered pictures in the library this was
+  tried on, that happens to 168, all of them eyes.
 - The white and the iris can be put on one after the other. Each has a picture of its own for the same place, so the second
   takes the first away. The presets with both in them have the iris over the white, and so do we.
 
 mend() changes that in the running Blender only, and none of Layfigure's files. Eyes put on before it stay as they are.
+A Layfigure that does both by itself has keep_layers(), and is left alone. Take this file out when nobody has an older one.
 """
 import os
 import threading
@@ -77,7 +78,7 @@ def mend():
     if link.name() is None:
         return
     scene = link.part("dson.scene")
-    if not all(hasattr(scene, n) for n in ("_layered_image", "_composite", "_url_path", "cache_root")) or hasattr(scene._layered_image, "first"):
+    if not all(hasattr(scene, n) for n in ("_layered_image", "_composite", "_url_path", "cache_root")) or hasattr(scene._layered_image, "first") or hasattr(scene, "keep_layers"):
         return
     first = scene._layered_image
 
