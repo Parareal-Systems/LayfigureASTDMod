@@ -1,0 +1,463 @@
+"""Turns a dressed figure in Blender into a body for And So They Did. It knows nothing of where the figure is from."""
+import os
+
+import bpy
+import numpy as np
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
+from mathutils.kdtree import KDTree
+
+import glb
+
+# The game's bones and those of the figure. A bone that isn't here gives what it moves to the one above it
+FROM = {"pelvis": "hip", "spine_01": "spine1", "spine_02": "spine2", "spine_03": "spine3", "neck_01": "neck1", "head": "head"}
+for _s in "lr":
+    FROM |= {f"clavicle_{_s}": f"{_s}_shoulder", f"upperarm_{_s}": f"{_s}_upperarm", f"lowerarm_{_s}": f"{_s}_forearm", f"hand_{_s}": f"{_s}_hand",
+             f"thigh_{_s}": f"{_s}_thigh", f"calf_{_s}": f"{_s}_shin", f"foot_{_s}": f"{_s}_foot", f"ball_{_s}": f"{_s}_toes"}
+    for _a, _b in (("thumb", "thumb"), ("index", "index"), ("middle", "mid"), ("ring", "ring"), ("pinky", "pinky")):
+        FROM |= {f"{_a}_0{_i}_{_s}": f"{_s}_{_b}{_i}" for _i in (1, 2, 3)}
+TO = {theirs: ours for ours, theirs in FROM.items()}
+TRUNK = [glb.BONES.index(b) for b in ("pelvis", "spine_01", "spine_02")]
+NECK_UP = [glb.BONES.index(b) for b in ("neck_01", "head")]
+CHANGES_SHAPE = {"SUBSURF", "MULTIRES", "NODES", "DISPLACE", "SOLIDIFY", "DECIMATE", "REMESH", "TRIANGULATE", "PARTICLE_SYSTEM"}
+
+
+class Piece:
+    """The skin, a piece of clothing, hair or whatever else belongs to a figure."""
+
+    def __init__(self, obj, kind, dye=False, tint=None):
+        self.obj, self.kind = obj, kind                 # kind: skin, wear, hair, face (eyes, mouth, lashes, brows)
+        self.dye, self.tint = dye, tint                 # in the color of the person's clothes, or in one of its own
+        self.calm, self.moved = None, {}
+
+
+def calm_modifiers(objects):
+    """No rounding and no thickness: every point has to be one of the mesh."""
+    for o in objects:
+        for m in o.modifiers:
+            if m.type in CHANGES_SHAPE:
+                m.show_viewport = False
+
+
+def points(obj):
+    """Where the points are in the world, with the shape and the pose of the moment."""
+    mesh = obj.evaluated_get(bpy.context.evaluated_depsgraph_get()).data
+    if len(mesh.vertices) != len(obj.data.vertices):
+        raise SystemExit(f"{obj.name}: its modifiers add points ({', '.join(m.type for m in obj.modifiers if m.show_viewport)}). Turn them off or leave the piece out")
+    out = np.empty(len(mesh.vertices) * 3, dtype=np.float32)
+    mesh.vertices.foreach_get("co", out)
+    to = np.array(obj.matrix_world, float)
+    return out.reshape(-1, 3) @ to[:3, :3].T + to[:3, 3]
+
+
+def capture(pieces, faces, set_dials):
+    """How far each face moves each point. faces: the game's names, with dials for set_dials."""
+    set_dials({})
+    for p in pieces:
+        p.calm = points(p.obj)
+    for name, dials in faces.items():
+        set_dials(dials)
+        bpy.context.view_layer.update()
+        for p in pieces:
+            change = points(p.obj) - p.calm
+            if np.abs(change).max() > 2e-4:
+                p.moved[name] = change
+        set_dials(dict.fromkeys(dials, 0))
+    bpy.context.view_layer.update()
+
+
+def joints_of(arm):
+    """Where the figure's joints are, by the names of the game's bones."""
+    at = {ours: np.array(arm.matrix_world @ arm.pose.bones[theirs].head, float) for ours, theirs in FROM.items()}
+    # The hips of the game lie between the legs' joints. A figure's own lie higher, and it would sink into chairs
+    middle = (at["thigh_l"] + at["thigh_r"]) / 2
+    at["pelvis"] = middle + np.array([0, -0.01, 0.015]) * (middle[2] - at["foot_l"][2])
+    at["Root"] = np.zeros(3)
+    return at
+
+
+def bones_above(arm):
+    """For each bone of the figure: the game's bone that moves what hangs on it."""
+    into = {}
+    for b in arm.data.bones:
+        up = b
+        while up is not None and up.name not in TO:
+            up = up.parent
+        into[b.name] = glb.BONES.index(TO[up.name]) if up else glb.BONES.index("pelvis")
+    return into
+
+
+def weights(obj, into):
+    names = {g.index: into.get(g.name) for g in obj.vertex_groups}
+    out = np.zeros((len(obj.data.vertices), len(glb.BONES)))
+    for v in obj.data.vertices:
+        for g in v.groups:
+            bone = names.get(g.group)
+            if bone is not None:
+                out[v.index, bone] += g.weight
+    out[out.sum(1) < 1e-6, glb.BONES.index("head")] = 1  # what hangs on nothing is on the head: hair
+    return out / out.sum(1, keepdims=True)
+
+
+# -- fewer triangles --------------------------------------------------------------------------------------------------
+def thin(piece, share, keep_faces=None, protect=None):
+    """The piece as triangles, only so many of them, and for every new point the old one it is at."""
+    source = piece.obj.data
+    mesh = source.copy()
+    copy = bpy.data.objects.new("thin", mesh)
+    bpy.context.collection.objects.link(copy)
+    if mesh.shape_keys:
+        copy.shape_key_clear()
+    mesh.vertices.foreach_set("co", piece.calm.astype(np.float32).ravel())
+    if keep_faces is not None and not keep_faces.all():
+        import bmesh
+        b = bmesh.new()
+        b.from_mesh(mesh)
+        b.faces.ensure_lookup_table()
+        bmesh.ops.delete(b, geom=[b.faces[i] for i in np.flatnonzero(~keep_faces)], context="FACES")
+        b.to_mesh(mesh)
+        b.free()
+    mesh.update()
+    if share < 1:
+        less = copy.modifiers.new("less", "DECIMATE")
+        less.ratio = share
+        if protect is not None:
+            group = copy.vertex_groups.new(name="protect")
+            group.add([v.index for v in mesh.vertices if protect(v.co)], 1, "REPLACE")
+            less.vertex_group, less.invert_vertex_group, less.vertex_group_factor = "protect", True, 10
+        graph = bpy.context.evaluated_depsgraph_get()
+        mesh = bpy.data.meshes.new_from_object(copy.evaluated_get(graph), preserve_all_data_layers=True, depsgraph=graph)
+    mesh.calc_loop_triangles()
+    count = len(mesh.loop_triangles)
+    at = np.empty(len(mesh.vertices) * 3, np.float32)
+    mesh.vertices.foreach_get("co", at)
+    corners, loops, slot = np.empty(count * 3, np.int32), np.empty(count * 3, np.int32), np.empty(count, np.int32)
+    mesh.loop_triangles.foreach_get("vertices", corners)
+    mesh.loop_triangles.foreach_get("loops", loops)
+    mesh.loop_triangles.foreach_get("material_index", slot)
+    uvs = np.zeros(len(mesh.loops) * 2, np.float32)
+    layer = next((u for u in mesh.uv_layers if u.active_render), None)
+    if layer:
+        layer.uv.foreach_get("vector", uvs)
+    uvs = uvs.reshape(-1, 2)[loops].reshape(-1, 3, 2)
+    uvs[..., 1] = 1 - uvs[..., 1]                        # glTF counts from the top
+    at, corners = at.reshape(-1, 3), corners.reshape(-1, 3)
+    # Lips and lids touch each other: of the old points nearby, the one that looks the same way is meant
+    now, before = glb.smooth(at, corners), np.empty(len(source.vertices) * 3, np.float32)
+    source.vertices.foreach_get("normal", before)
+    before = before.reshape(-1, 3)
+    tree = KDTree(len(piece.calm))
+    for i, c in enumerate(piece.calm):
+        tree.insert(c, i)
+    tree.balance()
+    near = np.empty(len(at), int)
+    for i, c in enumerate(at):
+        some = tree.find_n(c, 4)
+        far = some[0][2] * 1.5 + 2e-4
+        near[i] = max((s for s in some if s[2] <= far), key=lambda s: before[s[1]] @ now[i])[1]
+    bpy.data.objects.remove(copy)
+    return at, corners, uvs, slot, near
+
+
+def of_strips(piece):
+    """Brows and lashes are hundreds of hairs with a few triangles each. Fewer of those would only leave scraps."""
+    to = np.arange(len(piece.obj.data.vertices))
+    edges = np.array([e.vertices[:] for e in piece.obj.data.edges]).reshape(-1, 2)
+    while len(edges):
+        low = to[edges].min(1)
+        new = to.copy()
+        np.minimum.at(new, edges[:, 0], low)
+        np.minimum.at(new, edges[:, 1], low)
+        if (new == to).all():
+            break
+        to = new
+    count = len(np.unique(to))
+    return count > 50 and len(piece.obj.data.polygons) / count < 30
+
+
+def ribbons(piece, count):
+    """The strands are too heavy for a game: every so many-th becomes a flat ribbon that lies on the head."""
+    mesh, coords, after = piece.obj.data, piece.calm, {}
+    for e in mesh.edges:
+        a, b = sorted(e.vertices)
+        after.setdefault(a, b)
+    chains = []
+    for start in sorted(set(after) - set(after.values())):
+        chain = [start]
+        while chain[-1] in after:
+            chain.append(after[chain[-1]])
+        chains.append(chain)
+    if not chains:
+        raise SystemExit(f"{piece.obj.name}: the hair has no strands")
+    middle, at, corners, near = coords.mean(axis=0), [], [], []
+    for k in np.random.default_rng(7).permutation(len(chains))[:count]:
+        which = np.array(chains[k])[np.linspace(0, len(chains[k]) - 1, 6).round().astype(int)]
+        line = coords[which]
+        side = np.cross(np.gradient(line, axis=0), line - middle)
+        side /= np.maximum(np.linalg.norm(side, axis=1, keepdims=True), 1e-6)
+        width = np.array([0.0045, 0.005, 0.005, 0.0045, 0.003, 0.0008])[:, None]
+        first = len(at) * 12
+        at.append(np.concatenate([line - side * width, line + side * width]))
+        near.append(np.concatenate([which, which]))
+        for i in range(5):
+            a, b, c, d = first + i, first + i + 1, first + 7 + i, first + 6 + i
+            corners += [(a, b, c), (a, c, d)]
+    at, corners = np.concatenate(at), np.array(corners)
+    return at, corners, np.zeros((len(corners), 3, 2)), np.zeros(len(corners), int), np.concatenate(near)
+
+
+# -- pictures ---------------------------------------------------------------------------------------------------------
+def shader_of(material):
+    return next((n for n in material.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None) if material and material.node_tree else None
+
+
+def upstream(socket):
+    """The first picture that feeds something."""
+    todo = [link.from_node for link in socket.links]
+    while todo:
+        node = todo.pop(0)
+        if node.type == "TEX_IMAGE" and node.image:
+            return node.image
+        todo += [link.from_node for s in node.inputs for link in s.links]
+    return None
+
+
+def pixels(image, size):
+    small = image.copy()
+    small.scale(size, size)
+    out = np.empty(size * size * small.channels, np.float32)
+    small.pixels.foreach_get(out)
+    channels = small.channels
+    bpy.data.images.remove(small)
+    out = out.reshape(-1, channels)
+    return np.repeat(out[:, :1], 3, 1) if channels < 3 else out
+
+
+def webp(rgb, alpha, size, folder):
+    """The bytes of a picture."""
+    image = bpy.data.images.new("picture", size, size, alpha=alpha is not None)
+    image.alpha_mode = "CHANNEL_PACKED" if alpha is not None else "NONE"
+    whole = np.ones((size * size, 4), np.float32)
+    whole[:, :3] = rgb
+    if alpha is not None:
+        whole[:, 3] = alpha
+    image.pixels.foreach_set(whole.ravel())
+    image.filepath_raw, image.file_format = os.path.join(folder, "picture.webp"), "WEBP"
+    image.save(quality=86)
+    bpy.data.images.remove(image)
+    with open(os.path.join(folder, "picture.webp"), "rb") as f:
+        data = f.read()
+    os.remove(os.path.join(folder, "picture.webp"))
+    if data[8:12] != b"WEBP":
+        raise SystemExit("this Blender can't write WebP pictures")
+    return data
+
+
+def linear_all(c):
+    return np.where(c <= 0.04045, c / 12.92, ((np.maximum(c, 0) + 0.055) / 1.055) ** 2.4)
+
+
+def linear(color):
+    return linear_all(np.asarray(color[:3], float))
+
+
+def bright_to_seen(c):
+    """From the numbers a shader works with to those in a picture."""
+    return np.where(c <= 0.0031308, c * 12.92, 1.055 * np.maximum(c, 1e-6) ** (1 / 2.4) - 0.055)
+
+
+def hex_color(text):
+    return np.array([int(text[i:i + 2], 16) / 255 for i in (0, 2, 4)])
+
+
+def seen_through(material):
+    """Tears and the wet layer of the eyes are clear, and a game shows them as fog."""
+    shader = shader_of(material)
+    if any(word in material.name for word in ("Moisture", "Tear", "Cornea")):
+        return True
+    if not shader:
+        return False
+    alpha, glass = shader.inputs["Alpha"], shader.inputs.get("Transmission Weight")
+    return (not alpha.links and alpha.default_value < 0.3) or bool(glass and not glass.links and glass.default_value > 0.5)
+
+
+def alike(material, piece, size):
+    """What a material comes to in the game. Those with the same are only one there, which is quicker to draw."""
+    shader = shader_of(material)
+    if not shader:
+        return None, piece.kind, piece.dye
+    names = [getattr(upstream(shader.inputs[i]), "name", None) for i in ("Base Color", "Alpha", "Normal")]
+    plain = tuple(round(c, 3) for c in shader.inputs["Base Color"].default_value[:3]) if not names[0] and piece.tint is None and not piece.dye else None
+    return (*names, plain, piece.kind, piece.dye, tuple(piece.tint) if piece.tint is not None else None, size)
+
+
+def paint(piece, color):
+    """Gives a piece another color in Blender, for the pictures: the light and dark of its own picture stay."""
+    for material in piece.obj.data.materials:
+        shader = shader_of(material)
+        if not shader:
+            continue
+        tree, base, to = material.node_tree, shader.inputs["Base Color"], [*linear(color), 1]
+        source = next((link.from_node for link in base.links if link.from_node.type == "TEX_IMAGE"), None)
+        for link in list(base.links):
+            tree.links.remove(link)
+        base.default_value, shader.inputs["Roughness"].default_value = to, max(0.6, shader.inputs["Roughness"].default_value)
+        if source and source.image:
+            bright = float(np.median(linear_all(pixels(source.image, 128)[:, :3]) @ [0.2126, 0.7152, 0.0722]))
+            grey, mix = tree.nodes.new("ShaderNodeRGBToBW"), tree.nodes.new("ShaderNodeVectorMath")
+            mix.operation = "SCALE"
+            mix.inputs[0].default_value = [c * 0.6 / max(bright, 0.02) for c in to[:3]]
+            tree.links.new(source.outputs["Color"], grey.inputs[0])
+            tree.links.new(grey.outputs[0], mix.inputs["Scale"])
+            tree.links.new(mix.outputs[0], base)
+
+
+def shade(piece):
+    """The color of hair, as it looks: for brows that nobody gave a color."""
+    for material in piece.obj.data.materials:
+        shader = shader_of(material)
+        if shader:
+            source = upstream(shader.inputs["Base Color"])
+            return np.median(pixels(source, 128)[:, :3], 0) if source else bright_to_seen(np.array(shader.inputs["Base Color"].default_value[:3]))
+    return None
+
+
+def take_material(out, name, material, piece, size, folder):
+    """One picture and one roughness, with holes where it has them, and the folds of cloth."""
+    shader = shader_of(material)
+    color, picture, bumps, alpha = np.array([0.6, 0.6, 0.6]), None, None, None
+    if shader:
+        base = shader.inputs["Base Color"]
+        color, source = np.array(base.default_value[:3]), upstream(base)
+        holes = upstream(shader.inputs["Alpha"])
+        rgb = pixels(source, size)[:, :3] if source else None
+        if holes:
+            alpha = pixels(holes, size)
+            alpha = alpha[:, 3] if alpha.shape[1] == 4 and alpha[:, 3].min() < 0.99 else alpha[:, 0]
+            if alpha.min() > 0.9:
+                alpha = None
+        if piece.dye or piece.tint is not None:
+            to = np.ones(3) if piece.dye else piece.tint
+            color = np.ones(3) if piece.dye else linear(piece.tint)
+            if rgb is not None:                          # only its light and dark, as bright as white cloth, under the new color
+                grey = rgb @ [0.2126, 0.7152, 0.0722]
+                seen = grey[alpha > 0.4] if alpha is not None and (alpha > 0.4).any() else grey
+                rgb, color = np.outer((grey * 0.78 / max(np.median(seen), 0.05)).clip(0, 1), to), np.ones(3)
+        if rgb is None and alpha is not None:
+            rgb = np.tile(bright_to_seen(color), (size * size, 1))
+        if rgb is not None:
+            picture, color = webp(rgb, alpha, size, folder), np.ones(3)
+        normal = upstream(shader.inputs["Normal"]) if piece.kind == "wear" else None
+        if normal:
+            bumps = webp(pixels(normal, size)[:, :3], None, size, folder)
+    elif piece.tint is not None:
+        color = linear(piece.tint)
+    rough = {"skin": 0.62, "hair": 0.7, "wear": 0.85, "face": 0.4}[piece.kind]
+    out.material(name, color, rough, picture, bumps, alpha is not None)
+
+
+# -- the whole body ---------------------------------------------------------------------------------------------------
+def covered(skin, garments):
+    """The points of the skin with cloth right above them, leaving two rings at every edge of the cloth."""
+    trees = [BVHTree.FromPolygons([Vector(c) for c in g.calm], [p.vertices[:] for p in g.obj.data.polygons]) for g in garments]
+    hidden = np.zeros(len(skin.calm), dtype=bool)
+    for i, v in enumerate(skin.obj.data.vertices):
+        at = Vector(skin.calm[i])
+        hidden[i] = any(t.ray_cast(at - v.normal * 0.003, v.normal, 0.08)[0] is not None for t in trees)
+    inner = hidden.copy()
+    edges = np.array([e.vertices[:] for e in skin.obj.data.edges])
+    for _ in range(2):
+        edge = inner[edges[:, 0]] != inner[edges[:, 1]]
+        inner[edges[edge].ravel()] = False
+    return hidden, inner
+
+
+RIBBONS = 700
+
+
+def shares(pieces, skin_faces, most):
+    """How much of its triangles each piece keeps, so that all of them together are few enough."""
+    count = {p: sum(len(f.vertices) - 2 for f in p.obj.data.polygons) or RIBBONS * 10 for p in pieces}
+    count[pieces[0]] = skin_faces
+    whole = {p for p in pieces if count[p] <= 800 or not len(p.obj.data.polygons) or of_strips(p)}
+    room, share = max(most - sum(count[p] for p in whole), most // 3), {}
+    # The skin has the face in it, and of what is in the mouth one sees little
+    want = {p: count[p] ** 0.75 * (2.2 if p.kind == "skin" else 0.4 if "Mouth" in p.obj.name else 1) for p in pieces if p not in whole}
+    for p in sorted(want, key=lambda p: count[p] / want[p]):    # what needs less than its part leaves the rest to the others
+        part = room * want[p] / sum(want[q] for q in want if q not in share)
+        share[p] = min(1.0, part / count[p])
+        room -= share[p] * count[p]
+    return share
+
+
+def write(path, arm, pieces, tall=None, most=40_000, size=1024):
+    """
+    Writes a body. The first piece is the skin; capture() was there before. Everybody is dressed: skin under clothes isn't
+    written at all, and a figure whose clothes leave the trunk open is refused.
+    """
+    skin, joints, into = pieces[0], joints_of(arm), bones_above(arm)
+    weight = {p: weights(p.obj, into) for p in pieces}
+    main = weight[skin].argmax(1)
+    worn = [p for p in pieces if p.kind == "wear" and len(p.obj.data.polygons)]
+    hidden, inner = covered(skin, worn)
+    trunk = np.isin(main, TRUNK) | np.array([any(skin.obj.vertex_groups[g.group].name.endswith("_pectoral") and g.weight > 0.3 for g in v.groups) for v in skin.obj.data.vertices], bool)
+    if trunk.any() and hidden[trunk].mean() < 0.85:
+        raise SystemExit(f"The clothes cover only {hidden[trunk].mean():.0%} of the trunk. Everybody in the game is dressed: add a top and trousers or a skirt")
+    keep = np.array([not (inner[f.vertices].all() or trunk[f.vertices].all()) for f in skin.obj.data.polygons], bool)
+
+    floor = min(p.calm[:, 2].min() for p in pieces)
+    top = skin.calm[:, 2].max()
+    scale = tall / (top - floor) if tall else 1.0
+
+    def place(at):                                       # from Blender's directions to those of glTF
+        at = (np.asarray(at, float) - [0, 0, floor]) * scale
+        return np.stack([at[..., 0], at[..., 2], -at[..., 1]], -1)
+
+    root = joints.pop("Root")
+    joints = {bone: place(at) for bone, at in joints.items()} | {"Root": root}
+    out = glb.Writer(joints)
+    neck = float((arm.matrix_world @ arm.pose.bones["neck1"].head).z)
+    share = shares(pieces, sum(len(f.vertices) - 2 for f, k in zip(skin.obj.data.polygons, keep) if k), most)
+    names, known = set(glb.BONES) | {"Head", "Body"}, {}
+    folder = bpy.app.tempdir
+    for p in pieces:
+        strands = not len(p.obj.data.polygons)
+        if strands:
+            at, corners, uvs, slot, near = ribbons(p, RIBBONS)
+        else:
+            clear = np.array([m is None or seen_through(m) for m in p.obj.data.materials] or [False])
+            slots = np.array([f.material_index for f in p.obj.data.polygons])
+            show = ~clear[np.minimum(slots, len(clear) - 1)] & (keep if p is skin else True)
+            if not show.any():
+                continue
+            at, corners, uvs, slot, near = thin(p, share.get(p, 1.0), show, (lambda c: c.z > neck) if p is skin else None)
+        here = place(at)
+        normals = glb.smooth(here, corners)
+        # All the skin lies in one picture or in one for each part of it, side by side
+        uvs = uvs - np.floor(uvs.min(1, keepdims=True) + 1e-4)
+        rows, faces = weight[p][near], {f: (c[near] * scale)[:, [0, 2, 1]] * [1, 1, -1] for f, c in p.moved.items()}
+        surfaces, prefix = [], "top." if p.dye else f"{p.kind}."
+        for i in np.unique(slot):
+            material = p.obj.data.materials[i] if i < len(p.obj.data.materials) else None
+            wide = size if p.kind == "skin" and material and material.name.startswith("Head") else size // 2
+            key = alike(material, p, wide)
+            if key not in known:
+                known[key] = f"{prefix}{len(known)}"
+                take_material(out, known[key], material, p, wide, folder)
+            same = next((n for n, (m, _) in enumerate(surfaces) if m == known[key]), None)
+            if same is None:
+                surfaces.append((known[key], slot == i))
+            else:
+                surfaces[same] = known[key], surfaces[same][1] | (slot == i)
+        if p is skin:
+            up = np.isin(rows.argmax(1)[corners], NECK_UP).any(1)
+            out.mesh("Head", here, normals, corners, uvs, rows, [(m, mine & up) for m, mine in surfaces], faces)
+            out.mesh("Body", here, normals, corners, uvs, rows, [(m, mine & ~up) for m, mine in surfaces])
+            continue
+        name = base = "".join(c if c.isalnum() else "_" for c in p.obj.name)
+        while name in names:
+            name = f"{base}_{len(names)}"
+        names.add(name)
+        out.mesh(name, here, normals, corners, uvs, rows, surfaces, faces)
+    out.save(path)
+    return out.triangles

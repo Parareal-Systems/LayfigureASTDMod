@@ -1,0 +1,32 @@
+{
+  "layfigure": "../Layfigure/Layfigure",
+  "libraries": ["~/LayfigureLibrary", "~/LayfigureLibrary/dependencies"],
+  "game": "~/AndSoTheyDid-guides/game",
+  "mods": "~/.local/share/godot/app_userdata/And So They Did/mods",
+  "maker": "",
+  "people": {
+    "*": {
+      "add": [
+        "/People/Genesis 9/Anatomy/Daz Originals/Base Anatomy/Genesis 9 Eyes.duf",
+        "/People/Genesis 9/Anatomy/Daz Originals/Base Anatomy/Genesis 9 Mouth.duf",
+        "/People/Genesis 9/Anatomy/Daz Originals/Base Anatomy/Genesis 9 Eyelashes.duf",
+        "/People/Genesis 9/Anatomy/Daz Originals/Base Anatomy/Eyebrows Card/Style 01/G9 Eyebrows Card Style 01.duf",
+        "/People/Genesis 9/Materials/Daz Originals/Base Materials/G9 Mouth MAT 01.duf",
+        "/People/Genesis 9/Materials/Daz Originals/Base Materials/Eyes/Sclera/G9 Sclera 01 Light.duf",
+        "/People/Genesis 9/Clothing/Daz Originals/Base Clothing/G9 Base Shirt.duf",
+        "/People/Genesis 9/Clothing/Daz Originals/Base Clothing/G9 Base Shorts.duf"
+      ],
+      "dye": ["shirt"]
+    },
+    "nora": {
+      "figure": "/People/Genesis 9/Genesis 9.duf",
+      "add": [
+        "/People/Genesis 9/Hair/Daz Originals/Base Hair/G9 Base dForce Pixie Hair.duf",
+        "/People/Genesis 9/Materials/Daz Originals/Base Materials/G9 Feminine Skin 02 MAT.duf",
+        "/People/Genesis 9/Materials/Daz Originals/Base Materials/Eyes/Iris Brown/G9 Iris 02 Hazel.duf"
+      ],
+      "hair_color": "4a2f22",
+      "tall": 1.68
+    }
+  }
+}

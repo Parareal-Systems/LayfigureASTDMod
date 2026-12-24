@@ -1,0 +1,25 @@
+# Nothing of the store goes into git: no files of it, and nothing that was made from them
+*.duf
+*.dsf
+*.dse
+*.dhdm
+*.glb
+*.gltf
+*.blend
+*.blend1
+*.fbx
+*.obj
+*.png
+*.jpg
+*.jpeg
+*.webp
+daz/
+mods/
+layfigure_people/
+
+# Says where things are on this computer
+/cast*.json
+!/cast.example.json
+
+__pycache__/
+*.pyc
