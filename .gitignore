@@ -13,6 +13,7 @@
 *.jpg
 *.jpeg
 *.webp
+*.zip
 daz/
 mods/
 layfigure_people/
@@ -23,3 +24,5 @@ layfigure_people/
 
 __pycache__/
 *.pyc
+
+/dist/

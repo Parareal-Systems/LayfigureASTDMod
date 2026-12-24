@@ -1,8 +1,8 @@
 """Says whether a mod with people is one that And So They Did can show.
 
-    python3 check.py FOLDER [--game FOLDER]
+    python3 -m people_exporter.check MOD [--game FOLDER]
 
-FOLDER is the mod, such as mods/layfigure_people. It only reads names and numbers, and needs numpy. With the game's own
+MOD is the folder or the .zip, such as mods/layfigure_people. It only reads names and numbers, and needs numpy. With the game's own
 files (see README.md) it also knows who lives in the town and how old they are.
 """
 import argparse
@@ -11,15 +11,16 @@ import json
 import os
 import re
 import struct
-import sys
+import tempfile
+import zipfile
 
 import numpy as np
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import glb  # noqa: E402
+from . import bundle, glb
 
 MOODS = ("calm", "happy", "tender", "sad", "angry", "worried", "startled", "put_off")
 MANY = 50_000      # triangles: from here on the game says that it gets slow
+ID = re.compile("[a-z][a-z0-9_]{2,39}")
 SOURCE_FILES = (".duf", ".dsf", ".dse", ".dhdm")
 
 
@@ -140,7 +141,7 @@ def folder(mod, people=None):
     try:
         with open(os.path.join(mod, "mod.json"), encoding="utf-8") as f:
             card = json.load(f)
-        if not re.fullmatch("[a-z][a-z0-9_]{2,39}", card["id"]):
+        if not ID.fullmatch(card["id"]):
             wrong.append(f"mod.json: the id \"{card['id']}\" can't be used")
         wrong += [f"mod.json: \"{field}\" is empty" for field in ("name", "version", "maker", "license") if not card[field].strip()]
         if card["format"] != 1:
@@ -174,7 +175,13 @@ def main():
     ask.add_argument("mod")
     ask.add_argument("--game", help="the folder with the game's own files")
     asked = ask.parse_args()
-    wrong = folder(asked.mod, residents(asked.game) if asked.game else None)
+    people = residents(asked.game) if asked.game else None
+    if zipfile.is_zipfile(asked.mod):
+        with tempfile.TemporaryDirectory() as here:
+            bundle.unpack(asked.mod, here)
+            wrong = folder(here, people)
+    else:
+        wrong = folder(asked.mod, people)
     print("\n".join(wrong) or "Everything fits.")
     raise SystemExit(bool(wrong))
 

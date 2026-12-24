@@ -1,18 +1,39 @@
 # Layfigure People, a mod for And So They Did
 
-Gives people of the town other bodies, faces and portraits, made from figures on your own computer. This folder has only the tools and these instructions. The mod itself is made on your computer, and stays there.
+Gives people of the town other bodies, faces and portraits, made from figures on your own computer. This folder has only the tools and these instructions. The mod itself is made on your computer.
 
-It needs [Blender](https://www.blender.org) 5.3 or later, the add-on Layfigure, and figures of the ninth generation that you own, unpacked in a library that Layfigure can read. The free starter content is enough to begin with.
+There are two ways, and both make the same:
+
+- **The add-on for Blender:** dress a figure, press a button, and get one `.zip` that the game reads on any computer.
+- **`convert.py`:** a list says who gets which figure, and all of them are made in one go.
+
+It needs [Blender](https://www.blender.org) 5.3 or later. For figures of the ninth generation it also needs the add-on Layfigure and a library that Layfigure can read. The free starter content is enough to begin with. A body of your own with the game's bones works without either.
 
 ## Before you begin
 
 - **Not settled: may you do this with content you have bought?** The licenses of the store were written for pictures and films, and for games by whoever holds a special license. Whether a player may convert figures for a game they play alone isn't clear, and we don't promise it. Read the license of each product, and ask its maker or the store when in doubt.
-- **Never pass on what comes out.** Not the mod, not one body out of it, and not on a page for mods either. It contains the work of the figures' makers. The tool refuses to write into a git repository for the same reason.
+- **Never pass on what comes out of store figures.** Not the mod, not one body out of it, and not on a page for mods either. It contains the work of the figures' makers. The `.zip` is for your own other computers, and says so in its license. The tools refuse to write into a git repository for the same reason.
 - **Keep it away from AI tools.** The store doesn't allow its content there, renders included.
-- **Only grown-ups.** The figures are adults, so children and teens of the town keep the game's own body. The tool refuses anything else.
+- **Only grown-ups.** The figures are adults, so children and teens of the town keep the game's own body. The tools refuse anything else.
 - **Everybody is dressed.** Skin under clothes isn't written at all, and a figure without a top and trousers or a skirt is refused.
 
-## Making the mod
+## With the add-on
+
+1. `./build.sh` makes `dist/people_exporter-0.1.0.zip`. In Blender: **Edit > Preferences > Get Extensions**, then **Install from Disk** in the menu at the top right.
+2. In the game, open **Mods**, then the guides. The game writes a folder `modding/game` with its own files. The add-on finds it by itself, or you choose it in the add-on's preferences. It says who lives in the town, and how old they are.
+3. Load a figure with Layfigure and dress it. In the sidebar of the 3D view (key N) is the tab **So They Did**.
+4. Choose the person, and under **What They Wear** press the brush at the clothes that take the person's own color. What is hidden isn't exported.
+5. Choose a file, and press **Export Person**. It takes about a minute, and you can go on working: a second Blender does it on a copy, so your scene stays as it is.
+
+**On the other computer,** drop the `.zip` on the window of the game, or put it into the game's folder of mods. Nothing else is needed there: no Blender, no library, no add-on.
+
+**More than one person:** export the next one into the same file. Whoever is in it already stays, a person who is exported again is replaced, and the mod gets a new version number.
+
+The figure can stand anywhere, in any pose, and turned to any side. It has to stand upright. The face it has in the scene is its calm face, so leave smiles out.
+
+**A body of your own,** such as `people/start.glb` from the game's guides, has to have the game's bones, and may have its nine faces as shape keys. Then the license is yours to choose, under **The Mod**.
+
+## With convert.py
 
 1. Get the game's own files: open **Mods** in the game, then the guides. Beside them the game writes a folder called `game`. The tool looks there for who lives in the town, and how old they are.
 2. Copy `cast.example.json` to `cast.json`, and say in it where things are and who gets which figure.
@@ -24,7 +45,7 @@ It needs [Blender](https://www.blender.org) 5.3 or later, the add-on Layfigure, 
 
 4. Go back to the game. **Layfigure People** is in the list of mods, and the people have their new bodies.
 
-It takes one to two minutes for each person. `--who nora` does only one, `--only body` or `--only portraits` half of the work, and `--out FOLDER` writes somewhere else than into the game's folder.
+It takes one to two minutes for each person. `--who nora` does only one, `--only body` or `--only portraits` half of the work, `--out FOLDER` writes somewhere else than into the game's folder, and `--zip FILE` also packs everything into one file for another computer.
 
 ### What is in cast.json
 
@@ -56,19 +77,30 @@ Paths can begin with `~`, or start at the folder of `cast.json`.
 ## When something looks wrong
 
 - **Look at the portraits first,** in `layfigure_people/portraits`. When something is wrong there, it is wrong in the figure: try the same files in Blender with Layfigure.
+- **White eyes:** the material of the iris is missing. Put it on once more, and export again. In a scene that was made before the add-on was installed, do that for every figure: as of 0.1.0, Layfigure puts the iris of the starter content in the wrong place, and the add-on mends that only for what is loaded after it.
 - **"The picture stays blank":** the graphics card is out of memory. Close other programs that use it.
-- **The game keeps the usual body:** the list of mods says why. `python3 check.py FOLDER_OF_THE_MOD` says it, too (it needs numpy).
+- **The game keeps the usual body:** the list of mods says why. `python3 -m people_exporter.check MOD` says it, too, for a folder or a `.zip` (it needs numpy).
 
 ## How it works
 
 | File | What it does |
 | --- | --- |
-| `convert.py` | Reads `cast.json`, loads the figures through Layfigure, makes the portraits and the mod's card |
-| `body.py` | Turns a dressed figure in Blender into a body for a game: nine faces as shapes, fewer triangles, few materials, small pictures. Brows and lashes are single hairs, so they are never thinned out |
-| `glb.py` | Writes the `.glb`, with the bones the game's motions need |
-| `bones.json` | Those bones, measured from the free library the motions are from (CC0) |
+| `people_exporter/` | The add-on, and everything both ways share |
+| `ui.py` | The panel, and the second Blender behind the button |
+| `job.py` | Makes one person, from a figure that is dressed |
+| `figure.py` | What belongs to a figure, its nine faces, its rest and its portraits |
+| `sheets.py` | Puts the iris where the eye is, and the white of the eye behind it |
+| `body.py` | Turns a dressed figure into a body for a game: nine faces as shapes, fewer triangles, few materials, small pictures. Brows and lashes are single hairs, so they are never thinned out |
+| `glb.py`, `bones.json` | Writes the `.glb`, with the bones the game's motions need, measured from the free library the motions are from (CC0) |
+| `bundle.py` | The mod's card, where everything is from, and the `.zip` |
 | `check.py` | Reads a finished mod and says what doesn't fit |
-| `tests/free_figure.py` | Sends one of the game's own free bodies through `body.py`. It needs no figures of the store |
+| `link.py` | Finds Layfigure in this Blender |
+| `convert.py` | Reads `cast.json`, and loads and dresses the figures through Layfigure |
+| `test.sh` | Builds the add-on and tries everything with one of the game's own free bodies, in a Blender with settings of its own |
 | `old/` | `make.py` and `render.py` as they were in the game's repository until December 23, 2026. Nothing uses them |
 
 The motions are the game's own. A body only has to have the same bones, turned the same way at rest, and lying at its own joints.
+
+## License
+
+The tools are free software under the GNU General Public License, version 3 or later: see `LICENSE`. That is about the tools. What you make with them has the license of what you put in.

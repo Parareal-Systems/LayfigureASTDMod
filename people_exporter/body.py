@@ -7,7 +7,7 @@ from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 from mathutils.kdtree import KDTree
 
-import glb
+from . import glb
 
 # The game's bones and those of the figure. A bone that isn't here gives what it moves to the one above it
 FROM = {"pelvis": "hip", "spine_01": "spine1", "spine_02": "spine2", "spine_03": "spine3", "neck_01": "neck1", "head": "head"}
@@ -18,6 +18,7 @@ for _s in "lr":
         FROM |= {f"{_a}_0{_i}_{_s}": f"{_s}_{_b}{_i}" for _i in (1, 2, 3)}
 TO = {theirs: ours for ours, theirs in FROM.items()}
 TRUNK = [glb.BONES.index(b) for b in ("pelvis", "spine_01", "spine_02")]
+NECKLINE = [glb.BONES.index(b) for b in ("spine_02", "spine_03", "neck_01", "clavicle_l", "clavicle_r")]
 NECK_UP = [glb.BONES.index(b) for b in ("neck_01", "head")]
 CHANGES_SHAPE = {"SUBSURF", "MULTIRES", "NODES", "DISPLACE", "SOLIDIFY", "DECIMATE", "REMESH", "TRIANGULATE", "PARTICLE_SYSTEM"}
 
@@ -89,13 +90,15 @@ def bones_above(arm):
 
 def weights(obj, into):
     names = {g.index: into.get(g.name) for g in obj.vertex_groups}
+    whole = into.get(obj.parent_bone) if obj.parent_type == "BONE" else None
     out = np.zeros((len(obj.data.vertices), len(glb.BONES)))
     for v in obj.data.vertices:
         for g in v.groups:
             bone = names.get(g.group)
             if bone is not None:
                 out[v.index, bone] += g.weight
-    out[out.sum(1) < 1e-6, glb.BONES.index("head")] = 1  # what hangs on nothing is on the head: hair
+    # What hangs on one bone as a whole goes with it, and what hangs on nothing is on the head: hair
+    out[out.sum(1) < 1e-6, glb.BONES.index("head") if whole is None else whole] = 1
     return out / out.sum(1, keepdims=True)
 
 
@@ -121,9 +124,13 @@ def thin(piece, share, keep_faces=None, protect=None):
     if share < 1:
         less = copy.modifiers.new("less", "DECIMATE")
         less.ratio = share
-        if protect is not None:
-            group = copy.vertex_groups.new(name="protect")
-            group.add([v.index for v in mesh.vertices if protect(v.co)], 1, "REPLACE")
+        # An open edge that gets shorter leaves a gap: at the collar, at the sleeves, and where a model is cut for its picture
+        sides = np.bincount([i for f in mesh.polygons for i in (mesh.loops[k].edge_index for k in f.loop_indices)], minlength=len(mesh.edges))
+        # (hair is hardly anything but open edges, and would lose its shape instead)
+        safe = {i for e, n in zip(mesh.edges, sides) if n == 1 for i in e.vertices} if piece.kind in ("skin", "wear") else set()
+        safe |= {v.index for v in mesh.vertices if protect(v.co)} if protect is not None else set()
+        if safe:
+            copy.vertex_groups.new(name="protect").add(list(safe), 1, "REPLACE")
             less.vertex_group, less.invert_vertex_group, less.vertex_group_factor = "protect", True, 10
         graph = bpy.context.evaluated_depsgraph_get()
         mesh = bpy.data.meshes.new_from_object(copy.evaluated_get(graph), preserve_all_data_layers=True, depsgraph=graph)
@@ -291,9 +298,9 @@ def alike(material, piece, size):
     return (*names, plain, piece.kind, piece.dye, tuple(piece.tint) if piece.tint is not None else None, size)
 
 
-def paint(piece, color):
-    """Gives a piece another color in Blender, for the pictures: the light and dark of its own picture stay."""
-    for material in piece.obj.data.materials:
+def paint(materials, color):
+    """Gives something another color in Blender, for the pictures: the light and dark of its own picture stay."""
+    for material in materials:
         shader = shader_of(material)
         if not shader:
             continue
@@ -357,14 +364,17 @@ def take_material(out, name, material, piece, size, folder):
 
 
 # -- the whole body ---------------------------------------------------------------------------------------------------
-def covered(skin, garments):
-    """The points of the skin with cloth right above them, leaving two rings at every edge of the cloth."""
+def covered(skin, garments, neckline):
+    """
+    The points of the skin with cloth above them, and those of them that nobody can look at: two rings at every edge of the
+    cloth are left out, and at the neckline whatever has the cloth further off than two centimeters.
+    """
     trees = [BVHTree.FromPolygons([Vector(c) for c in g.calm], [p.vertices[:] for p in g.obj.data.polygons]) for g in garments]
-    hidden = np.zeros(len(skin.calm), dtype=bool)
+    hidden, inner = np.zeros(len(skin.calm), bool), np.zeros(len(skin.calm), bool)
     for i, v in enumerate(skin.obj.data.vertices):
         at = Vector(skin.calm[i])
-        hidden[i] = any(t.ray_cast(at - v.normal * 0.003, v.normal, 0.08)[0] is not None for t in trees)
-    inner = hidden.copy()
+        off = [hit[3] for hit in (t.ray_cast(at - v.normal * 0.003, v.normal, 0.08) for t in trees) if hit[0] is not None]
+        hidden[i], inner[i] = bool(off), bool(off) and (not neckline[i] or min(off) < 0.023)
     edges = np.array([e.vertices[:] for e in skin.obj.data.edges])
     for _ in range(2):
         edge = inner[edges[:, 0]] != inner[edges[:, 1]]
@@ -399,14 +409,16 @@ def write(path, arm, pieces, tall=None, most=40_000, size=1024):
     weight = {p: weights(p.obj, into) for p in pieces}
     main = weight[skin].argmax(1)
     worn = [p for p in pieces if p.kind == "wear" and len(p.obj.data.polygons)]
-    hidden, inner = covered(skin, worn)
+    top, foot = skin.calm[:, 2].max(), joints["foot_l"][2]
+    above = skin.calm[:, 2] > joints["upperarm_l"][2] - 0.06 * (top - foot)   # a hand's width under the shoulders
+    hidden, inner = covered(skin, worn, above & np.isin(main, NECKLINE))
     trunk = np.isin(main, TRUNK) | np.array([any(skin.obj.vertex_groups[g.group].name.endswith("_pectoral") and g.weight > 0.3 for g in v.groups) for v in skin.obj.data.vertices], bool)
     if trunk.any() and hidden[trunk].mean() < 0.85:
         raise SystemExit(f"The clothes cover only {hidden[trunk].mean():.0%} of the trunk. Everybody in the game is dressed: add a top and trousers or a skirt")
-    keep = np.array([not (inner[f.vertices].all() or trunk[f.vertices].all()) for f in skin.obj.data.polygons], bool)
+    under = trunk & ~above                               # what a neckline shows stays. The rest of the trunk is never written
+    keep = np.array([not (inner[f.vertices].all() or under[f.vertices].any()) for f in skin.obj.data.polygons], bool)
 
     floor = min(p.calm[:, 2].min() for p in pieces)
-    top = skin.calm[:, 2].max()
     scale = tall / (top - floor) if tall else 1.0
 
     def place(at):                                       # from Blender's directions to those of glTF

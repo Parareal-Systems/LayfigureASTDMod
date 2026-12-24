@@ -1,13 +1,14 @@
 # Notes for working on this repo
 
-Tools that make a mod for And So They Did (`../and-so-they-did`) from figures on the owner's computer, with the add-on Layfigure (`../Layfigure/Layfigure`). README.md explains them.
+Tools that make a mod for And So They Did (`../and-so-they-did`) from figures on the owner's computer, with the add-on Layfigure (`../Layfigure/Layfigure`): a Blender add-on in `people_exporter/`, and `convert.py` for the command line. README.md explains them.
 
 ## Rules
 
 - **Nothing of the store goes in here,** raw or converted: no figures, bodies, pictures or renders. `.gitignore` stops the usual files. Results go to a folder outside of every repository.
 - **Never look at a render, a portrait or a body made from the store's content,** and never open the store's website with a tool. Numbers are fine: sizes, counts, how far a face moves, whether a picture is blank. The owner looks.
-- **To see something yourself,** send a free body through `tests/free_figure.py`, put it into a mod, and take a picture of the game: `tools/dev.sh shot /tmp/a.png --mods=FOLDER --cast=nora,sam --faces` in the game's repository.
+- **To see something yourself,** run `./test.sh`, put `~/.cache/people_exporter_test/addon/people.zip` into a folder, and take a picture of the game with it: `tools/dev.sh shot /tmp/a.png --mods=FOLDER --cast=nora,sam --faces` in the game's repository. The portraits in that `.zip` are of a free body, too.
 - **Adults only, and always dressed.** `check.not_for` and `body.write` refuse the rest. Don't weaken either.
+- **A mod with a store figure in it keeps the license `bundle.PRIVATE`,** also when others are added. No path of this computer goes into a mod: `tests/addon.py` looks for that.
 - No "DAZ" or "Genesis" in the mod's name. Don't promise that converting is allowed: that isn't settled.
 - Nothing about the game goes into a public repository. This one is local until the owner says otherwise.
 - US English, plain words, short sentences.
@@ -15,8 +16,20 @@ Tools that make a mod for And So They Did (`../and-so-they-did`) from figures on
 ## Checks
 
 ```
-blender -b --factory-startup --python-exit-code 1 --python tests/free_figure.py -- ../and-so-they-did/game/people/nora.glb OUT.glb
-python3 check.py FOLDER_OF_A_MOD --game ../and-so-they-did/content
+./test.sh
+blender -b --factory-startup --python tests/gaps.py -- BODY.glb
+python3 -m people_exporter.check MOD --game ../and-so-they-did/content
 ```
+
+- `test.sh` takes about 15 seconds. It doesn't need Layfigure, so **convert one store figure as well** after a change, and compare its numbers: triangles, materials, how far the faces move, and that its hair is among the meshes.
+- `gaps.py` counts where one looks into the clothes from inside. The game's own bodies have about 0.15 %.
+- On this computer, pin Blender to the efficiency cores (`taskset -c 16-27`), and run no more than two at once.
+
+## Things that are easy to get wrong
+
+- **Never change the scene in `ui.py`.** All of that happens in the second Blender.
+- **Hair of strands** is a hidden mesh without faces, and curves beside it that show it, with a material from a modifier. `figure.strands` finds them.
+- **What Blender works out lives only as long as somebody holds it:** keep `evaluated_geometry()` in a variable while its parts are used.
+- **`sheets.py` changes Layfigure's functions while Blender runs,** and none of its files. When Layfigure does it right by itself, take it out.
 
 What the game asks of a body is in its `docs/modding/models.md`, `Figure.Missing` in `game/src/Figure.cs` and `Content.LookAt` in `core/src/ModContent.cs`. When its bones or its motions change, `bones.json` has to follow.

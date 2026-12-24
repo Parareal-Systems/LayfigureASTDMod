@@ -1,0 +1,17 @@
+schema_version = "1.0.0"
+
+id = "people_exporter"
+version = "0.1.0"
+name = "People for And So They Did"
+tagline = "Export a dressed figure as a mod with its body and portraits"
+maintainer = "Parareal Systems"
+type = "add-on"
+blender_version_min = "5.3.0"
+license = ["SPDX:GPL-3.0-or-later"]
+tags = ["Import-Export", "Game Engine"]
+
+[permissions]
+files = "Reads the game's files and writes the mod"
+
+[build]
+paths_exclude_pattern = ["__pycache__/", "*.pyc", "/.git/"]
