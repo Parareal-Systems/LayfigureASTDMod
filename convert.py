@@ -62,6 +62,12 @@ def dress(cast, look):
     if arm.layfigure.rig_pending != arm.layfigure.rig_applied:
         link.part("bl.runtime").fit_rig(bpy.context, arm)  # the joints of the changed shape
     bpy.context.view_layer.update()
+    library, lost = link.part("bl.common").get_library(), set()
+    for path in [look["figure"], *look.get("add", [])]:  # Layfigure goes on without them, and doesn't say so
+        for material in link.part("dson.scene").parse_scene(library, path).materials:
+            lost |= {c["image"] for c in material.channels.values() if c.get("image") and not library.resolve(c["image"]) and not os.path.isfile(c["image"])}
+    for picture in sorted(lost):
+        print(f"NOTE {picture} isn't in your libraries, so it is missing in the mod too", flush=True)
     return arm
 
 

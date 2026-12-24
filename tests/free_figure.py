@@ -19,6 +19,32 @@ source, out = sys.argv[sys.argv.index("--") + 1:]
 arm, meshes = free_body.load(source, body)
 look = {"dye": ["clothes"], "hair_color": "4a2f22"}
 
+
+
+def feed(material, socket, number):
+    """A picture of 64 by 64 for one input of a material. number is what each point has, from the row it is in."""
+    image = bpy.data.images.new(socket, 64, 64, is_data=True)
+    image.pixels.foreach_set(np.repeat(np.repeat(np.broadcast_to(number, 64), 64), 4).astype(np.float32))
+    image.pack()                                         # a copy of a picture has only what is saved
+    node = material.node_tree.nodes.new("ShaderNodeTexImage")
+    node.image = image
+    material.node_tree.links.new(node.outputs["Color"], body.shader_of(material).inputs[socket])
+    return image
+
+
+# What a library brings beside the picture: a color over it, as Layfigure does that, and how rough something is
+skin, cloth = meshes["Head"].data.materials[0], meshes["Clothes"].data.materials[0]
+if not body.upstream(body.shader_of(skin).inputs["Base Color"]):
+    feed(skin, "Base Color", 0.5)
+tree, base, mix = skin.node_tree, body.shader_of(skin).inputs["Base Color"], skin.node_tree.nodes.new("ShaderNodeMix")
+mix.data_type, mix.blend_type = "RGBA", "MULTIPLY"
+mix.inputs[0].default_value = 1
+next(s for s in mix.inputs if s.identifier == "B_Color").default_value = (0.5, 0.7, 0.9, 1)
+tree.links.new(base.links[0].from_socket, next(s for s in mix.inputs if s.identifier == "A_Color"))
+tree.links.new(next(s for s in mix.outputs if s.identifier == "Result_Color"), base)
+feed(skin, "Roughness", 0.3)
+feed(cloth, "Roughness", np.linspace(0.2, 1, 64))
+
 figure.stand(arm)
 figure.adopt(arm, look)
 pieces = figure.pieces_of(arm, look)
@@ -43,6 +69,12 @@ assert abs(top - 1.8) < 0.02, top
 if any(i.name.endswith(".webp") for i in bpy.data.images):
     assert len(j["images"]) >= 5 and any(m.get("alphaMode") == "MASK" for m in j["materials"]), "the pictures have to be in it, and hair has holes"
 
+flat, rough = ([m["pbrMetallicRoughness"] for m in j["materials"] if m["name"].startswith(kind)] for kind in ("skin.", "top."))
+flat, rough = flat[0], next(m for m in rough if m["roughnessFactor"] == 1)
+assert np.allclose(flat["baseColorFactor"][:3], (0.5, 0.7, 0.9), atol=1e-3) and "baseColorTexture" in flat, "the color over a picture is lost"
+assert abs(flat["roughnessFactor"] - 0.3) < 0.01 and "metallicRoughnessTexture" not in flat, flat
+assert "metallicRoughnessTexture" in rough, rough
+
 # One portrait. The strands are drawn with a material of their own, and it has to take the color of the hair
 face.moods = {"calm": {}}
 figure.portraits(arm, pieces, face, "aa3344", os.path.splitext(out)[0], 160)
@@ -59,4 +91,16 @@ except SystemExit as e:
     print("refused:", e)
 else:
     raise AssertionError("nobody may be undressed")
+
+# A picture that isn't there: the bundle wouldn't be whole
+lost = bpy.data.images.new("lost", 8, 8)
+lost.source, lost.filepath = "FILE", os.path.join(os.path.dirname(os.path.abspath(out)), "nowhere", "sleeve.png")
+body.upstream_node(body.shader_of(cloth).inputs["Roughness"]).image = lost
+try:
+    body.write(out + ".lost", arm, pieces, tall=1.8, most=20_000, size=512)
+except SystemExit as e:
+    assert "sleeve.png" in str(e) and "nowhere" not in str(e), e
+    print("refused:", e)
+else:
+    raise AssertionError("a bundle without one of its pictures may not be written")
 print("FREE FIGURE OK")

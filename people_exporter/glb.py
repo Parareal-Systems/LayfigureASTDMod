@@ -145,11 +145,13 @@ class Writer:
             self._pictures[data] = len(self.json["textures"]) - 1
         return {"index": self._pictures[data]}
 
-    def material(self, name, color=(1, 1, 1), roughness=0.7, picture=None, bumps=None, holes=False, both_sides=True):
+    def material(self, name, color=(1, 1, 1), roughness=0.7, picture=None, bumps=None, holes=False, both_sides=True, shine=None):
         """A material whose name begins with "top." takes the color of the person's clothes in the game."""
         plain = {"baseColorFactor": [*map(float, color), 1.0], "metallicFactor": 0.0, "roughnessFactor": float(roughness)}
         if picture:
             plain["baseColorTexture"] = self._picture(picture)
+        if shine:
+            plain["metallicRoughnessTexture"] = self._picture(shine)
         self.json["materials"].append({"name": name, "pbrMetallicRoughness": plain, "doubleSided": both_sides} | ({"normalTexture": self._picture(bumps)} if bumps else {})
                                       | ({"alphaMode": "MASK", "alphaCutoff": 0.4} if holes else {}))
         self._materials[name] = len(self.json["materials"]) - 1

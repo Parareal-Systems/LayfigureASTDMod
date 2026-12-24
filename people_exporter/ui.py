@@ -121,6 +121,9 @@ def job_of(context, arm):
         raise SystemExit(f"The id \"{shown_id(settings, store)}\" can't be used. Take three or more small letters, digits and _")
     pieces = {o.name: {"kind": None if o.people_exporter.kind == "AUTO" else o.people_exporter.kind, "dye": o.people_exporter.dye}
               for o in figure.parts(arm) if o.people_exporter.kind != "NONE"}
+    materials = {m for n in pieces for m in bpy.data.objects[n].data.materials if m and m.node_tree}
+    if painted := sorted({n.image.name for m in materials for n in m.node_tree.nodes if n.type == "TEX_IMAGE" and n.image and n.image.is_dirty}):
+        raise SystemExit(f"These pictures have changes that aren't saved, and the bundle would miss them: {', '.join(painted)}. Save them in the Image Editor first")
     look = {"pieces": pieces, "triangles": settings.triangles, "pictures": int(settings.pictures)}
     look |= {"tall": settings.tall} if settings.tall > 0 else {}
     look |= {"hair_color": hex_of(settings.hair)} if settings.own_hair else {}

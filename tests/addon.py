@@ -101,6 +101,13 @@ assert not good and "is another mod" in said, said
 good, said = export(id="Not Good")
 assert not good and "can't be used" in said, said
 settings.id = ""
+painted, shader = bpy.data.images.new("painted", 8, 8), body.shader_of(meshes["Clothes"].data.materials[0])
+painted.pixels[0] = 0.5
+node = shader.id_data.nodes.new("ShaderNodeTexImage")
+node.image = painted
+good, said = export()
+assert not good and "aren't saved" in said and "painted" in said, said
+shader.id_data.nodes.remove(node)
 foreign = os.path.join(out, "holiday.zip")
 with zipfile.ZipFile(foreign, "w") as z:
     z.writestr("beach.txt", "sun")

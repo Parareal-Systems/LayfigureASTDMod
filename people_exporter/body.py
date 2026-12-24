@@ -218,18 +218,37 @@ def shader_of(material):
     return next((n for n in material.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None) if material and material.node_tree else None
 
 
-def upstream(socket):
-    """The first picture that feeds something."""
+def upstream_node(socket):
+    """The first picture that feeds something, as the node that has it."""
     todo = [link.from_node for link in socket.links]
     while todo:
         node = todo.pop(0)
         if node.type == "TEX_IMAGE" and node.image:
-            return node.image
+            return node
         todo += [link.from_node for s in node.inputs for link in s.links]
     return None
 
 
+def upstream(socket):
+    node = upstream_node(socket)
+    return node.image if node else None
+
+
+def tint(socket):
+    """The color a picture is multiplied with on its way. Clothes and hair of many colors often share one picture that way."""
+    color = np.ones(3)
+    while socket.links and socket.links[0].from_node.type == "MIX":
+        node = socket.links[0].from_node
+        a, b = (next(s for s in node.inputs if s.identifier == i) for i in ("A_Color", "B_Color"))
+        if node.data_type != "RGBA" or node.blend_type != "MULTIPLY" or b.links:
+            break
+        color, socket = color * (1 + node.inputs[0].default_value * (np.array(b.default_value[:3]) - 1)), a
+    return color.clip(0, 1)
+
+
 def pixels(image, size):
+    if not min(image.size):
+        raise SystemExit(f"The picture {os.path.basename(image.filepath.replace(chr(92), '/')) or image.name} can't be found or read, and without it the bundle isn't whole")
     small = image.copy()
     small.scale(size, size)
     out = np.empty(size * size * small.channels, np.float32)
@@ -293,8 +312,9 @@ def alike(material, piece, size):
     shader = shader_of(material)
     if not shader:
         return None, piece.kind, piece.dye
-    names = [getattr(upstream(shader.inputs[i]), "name", None) for i in ("Base Color", "Alpha", "Normal")]
-    plain = tuple(round(c, 3) for c in shader.inputs["Base Color"].default_value[:3]) if not names[0] and piece.tint is None and not piece.dye else None
+    names = [getattr(upstream(shader.inputs[i]), "name", None) for i in ("Base Color", "Alpha", "Normal", "Roughness")]
+    base = shader.inputs["Base Color"]
+    plain = tuple(round(float(c), 3) for c in (tint(base) if names[0] else base.default_value[:3])) if piece.tint is None and not piece.dye else None
     return (*names, plain, piece.kind, piece.dye, tuple(piece.tint) if piece.tint is not None else None, size)
 
 
@@ -305,11 +325,11 @@ def paint(materials, color):
         if not shader:
             continue
         tree, base, to = material.node_tree, shader.inputs["Base Color"], [*linear(color), 1]
-        source = next((link.from_node for link in base.links if link.from_node.type == "TEX_IMAGE"), None)
+        source = upstream_node(base)
         for link in list(base.links):
             tree.links.remove(link)
         base.default_value, shader.inputs["Roughness"].default_value = to, max(0.6, shader.inputs["Roughness"].default_value)
-        if source and source.image:
+        if source:
             bright = float(np.median(linear_all(pixels(source.image, 128)[:, :3]) @ [0.2126, 0.7152, 0.0722]))
             grey, mix = tree.nodes.new("ShaderNodeRGBToBW"), tree.nodes.new("ShaderNodeVectorMath")
             mix.operation = "SCALE"
@@ -324,18 +344,24 @@ def shade(piece):
     for material in piece.obj.data.materials:
         shader = shader_of(material)
         if shader:
-            source = upstream(shader.inputs["Base Color"])
-            return np.median(pixels(source, 128)[:, :3], 0) if source else bright_to_seen(np.array(shader.inputs["Base Color"].default_value[:3]))
+            base = shader.inputs["Base Color"]
+            source = upstream(base)
+            return bright_to_seen(linear(np.median(pixels(source, 128)[:, :3], 0)) * tint(base) if source else np.array(base.default_value[:3]))
     return None
 
 
+SMOOTHEST, EVEN = 0.15, 0.04                              # as shiny as the game's own eyes; and a picture with less in it is one number
+
+
 def take_material(out, name, material, piece, size, folder):
-    """One picture and one roughness, with holes where it has them, and the folds of cloth."""
+    """Its picture and the color over it, with holes where it has them, its bumps, and how rough it is."""
     shader = shader_of(material)
-    color, picture, bumps, alpha = np.array([0.6, 0.6, 0.6]), None, None, None
+    color, picture, bumps, alpha, shine = np.array([0.6, 0.6, 0.6]), None, None, None, None
+    rough = {"skin": 0.62, "hair": 0.7, "wear": 0.85, "face": 0.4}[piece.kind]
     if shader:
         base = shader.inputs["Base Color"]
-        color, source = np.array(base.default_value[:3]), upstream(base)
+        source = upstream(base)
+        color = tint(base) if source else np.array(base.default_value[:3])
         holes = upstream(shader.inputs["Alpha"])
         rgb = pixels(source, size)[:, :3] if source else None
         if holes:
@@ -351,16 +377,21 @@ def take_material(out, name, material, piece, size, folder):
                 seen = grey[alpha > 0.4] if alpha is not None and (alpha > 0.4).any() else grey
                 rgb, color = np.outer((grey * 0.78 / max(np.median(seen), 0.05)).clip(0, 1), to), np.ones(3)
         if rgb is None and alpha is not None:
-            rgb = np.tile(bright_to_seen(color), (size * size, 1))
+            rgb, color = np.tile(bright_to_seen(color), (size * size, 1)), np.ones(3)
         if rgb is not None:
-            picture, color = webp(rgb, alpha, size, folder), np.ones(3)
-        normal = upstream(shader.inputs["Normal"]) if piece.kind == "wear" else None
+            picture = webp(rgb, alpha, size, folder)
+        normal, dull = upstream(shader.inputs["Normal"]), upstream(shader.inputs["Roughness"])
         if normal:
             bumps = webp(pixels(normal, size)[:, :3], None, size, folder)
+        if dull and piece.kind != "hair":                # the cap of hair often has the picture of the skin
+            half = size // 2
+            seen = pixels(dull, half)[:, 0].clip(SMOOTHEST, 1)
+            rough = float(seen.mean())
+            if seen.std() > EVEN:                        # glTF reads it from the green, and metal from the blue
+                shine, rough = webp(np.stack([np.ones_like(seen), seen, np.zeros_like(seen)], 1), None, half, folder), 1.0
     elif piece.tint is not None:
         color = linear(piece.tint)
-    rough = {"skin": 0.62, "hair": 0.7, "wear": 0.85, "face": 0.4}[piece.kind]
-    out.material(name, color, rough, picture, bumps, alpha is not None)
+    out.material(name, color, rough, picture, bumps, alpha is not None, shine=shine)
 
 
 # -- the whole body ---------------------------------------------------------------------------------------------------
