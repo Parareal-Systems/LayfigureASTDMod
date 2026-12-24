@@ -76,11 +76,12 @@ Paths can begin with `~`, or start at the folder of `cast.json`.
 
 ## What is in the mod
 
-Everything a person needs is inside, taken from your library while it is made: the shape with its nine faces, the hair, the clothes, and for each of them the picture, the color over it, the holes, the bumps and how rough it is. The game never looks for your library. Pictures are made smaller, and one that is the same all over becomes a number.
+Everything a person needs is inside, taken from your library while it is made: the shape with its nine faces, the hair, the clothes, and for each of them the picture, the color over it, the holes, the bumps, how rough it is, and where clothes have metal. The game never looks for your library. Pictures are made smaller, and one that is the same all over becomes a number.
 
 - **A picture that Blender can't find** stops the export, and so does one that you painted on and haven't saved. The mod would lack them.
 - **A picture that isn't in your library** is left out by Layfigure without a word. `convert.py` names those. The add-on can't, so look at the figure in Blender first.
-- **Left out on purpose:** strength of light through skin, metal, glow, and the finest pores. Layfigure doesn't read the pictures for metal and pores, so in Blender some clothes look like metal from top to bottom.
+- **Metal and the pores of skin** need a Layfigure that reads their pictures. An older one makes some clothes metal from top to bottom in Blender, and so in the portraits. In the body, such clothes have no metal.
+- **Left out on purpose:** light that shines through skin, glow, and pores from a small picture that repeats.
 - **The files of the library stay where they are.** None of them is in this folder or in the add-on, and the mod has only what was made from them.
 
 ## When something looks wrong

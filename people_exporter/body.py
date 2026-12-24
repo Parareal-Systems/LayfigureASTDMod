@@ -312,7 +312,7 @@ def alike(material, piece, size):
     shader = shader_of(material)
     if not shader:
         return None, piece.kind, piece.dye
-    names = [getattr(upstream(shader.inputs[i]), "name", None) for i in ("Base Color", "Alpha", "Normal", "Roughness")]
+    names = [getattr(upstream(shader.inputs[i]), "name", None) for i in ("Base Color", "Alpha", "Normal", "Roughness", "Metallic")]
     base = shader.inputs["Base Color"]
     plain = tuple(round(float(c), 3) for c in (tint(base) if names[0] else base.default_value[:3])) if piece.tint is None and not piece.dye else None
     return (*names, plain, piece.kind, piece.dye, tuple(piece.tint) if piece.tint is not None else None, size)
@@ -356,7 +356,7 @@ SMOOTHEST, EVEN = 0.15, 0.04                              # as shiny as the game
 def take_material(out, name, material, piece, size, folder):
     """Its picture and the color over it, with holes where it has them, its bumps, and how rough it is."""
     shader = shader_of(material)
-    color, picture, bumps, alpha, shine = np.array([0.6, 0.6, 0.6]), None, None, None, None
+    color, picture, bumps, alpha, shine, metal = np.array([0.6, 0.6, 0.6]), None, None, None, None, 0.0
     rough = {"skin": 0.62, "hair": 0.7, "wear": 0.85, "face": 0.4}[piece.kind]
     if shader:
         base = shader.inputs["Base Color"]
@@ -380,18 +380,19 @@ def take_material(out, name, material, piece, size, folder):
             rgb, color = np.tile(bright_to_seen(color), (size * size, 1)), np.ones(3)
         if rgb is not None:
             picture = webp(rgb, alpha, size, folder)
-        normal, dull = upstream(shader.inputs["Normal"]), upstream(shader.inputs["Roughness"])
-        if normal:
-            bumps = webp(pixels(normal, size)[:, :3], None, size, folder)
-        if dull and piece.kind != "hair":                # the cap of hair often has the picture of the skin
-            half = size // 2
-            seen = pixels(dull, half)[:, 0].clip(SMOOTHEST, 1)
-            rough = float(seen.mean())
-            if seen.std() > EVEN:                        # glTF reads it from the green, and metal from the blue
-                shine, rough = webp(np.stack([np.ones_like(seen), seen, np.zeros_like(seen)], 1), None, half, folder), 1.0
+        normal, dull = upstream_node(shader.inputs["Normal"]), upstream(shader.inputs["Roughness"])
+        if normal and not any(link.from_node.type == "MAPPING" for link in normal.inputs["Vector"].links):
+            bumps = webp(pixels(normal.image, size)[:, :3], None, size, folder)    # (one that repeats is too fine for a game)
+        # Metal counts only with a picture that says where it is: an older Layfigure makes the whole of such clothes metal
+        half, where = size // 2, upstream(shader.inputs["Metallic"])
+        seen = pixels(dull, half)[:, 0].clip(SMOOTHEST, 1) if dull and piece.kind != "hair" else np.full(half * half, rough)
+        steel = pixels(where, half)[:, 0] if where and piece.kind == "wear" else np.zeros(half * half)
+        rough, metal = float(seen.mean()), float(steel.mean())
+        if max(seen.std(), steel.std()) > EVEN:          # glTF reads how rough it is from the green, and metal from the blue
+            shine, rough, metal = webp(np.stack([np.ones_like(seen), seen, steel], 1), None, half, folder), 1.0, float(steel.std() > EVEN or metal > EVEN)
     elif piece.tint is not None:
         color = linear(piece.tint)
-    out.material(name, color, rough, picture, bumps, alpha is not None, shine=shine)
+    out.material(name, color, rough, picture, bumps, alpha is not None, shine=shine, metal=metal)
 
 
 # -- the whole body ---------------------------------------------------------------------------------------------------

@@ -44,6 +44,8 @@ tree.links.new(base.links[0].from_socket, next(s for s in mix.inputs if s.identi
 tree.links.new(next(s for s in mix.outputs if s.identifier == "Result_Color"), base)
 feed(skin, "Roughness", 0.3)
 feed(cloth, "Roughness", np.linspace(0.2, 1, 64))
+feed(cloth, "Metallic", np.repeat([0, 1], 32))
+body.shader_of(skin).inputs["Metallic"].default_value = 1  # without a picture it isn't believed
 
 figure.stand(arm)
 figure.adopt(arm, look)
@@ -73,7 +75,12 @@ flat, rough = ([m["pbrMetallicRoughness"] for m in j["materials"] if m["name"].s
 flat, rough = flat[0], next(m for m in rough if m["roughnessFactor"] == 1)
 assert np.allclose(flat["baseColorFactor"][:3], (0.5, 0.7, 0.9), atol=1e-3) and "baseColorTexture" in flat, "the color over a picture is lost"
 assert abs(flat["roughnessFactor"] - 0.3) < 0.01 and "metallicRoughnessTexture" not in flat, flat
-assert "metallicRoughnessTexture" in rough, rough
+assert "metallicRoughnessTexture" in rough and rough["metallicFactor"] == 1 and flat["metallicFactor"] == 0, (rough, flat)
+view = j["bufferViews"][j["images"][j["textures"][rough["metallicRoughnessTexture"]["index"]]["extensions"]["EXT_texture_webp"]["source"]]["bufferView"]]
+with open(out + ".webp", "wb") as f:
+    f.write(data[view["byteOffset"]:view["byteOffset"] + view["byteLength"]])
+rows = body.pixels(bpy.data.images.load(os.path.abspath(out + ".webp")), 64).reshape(64, 64, -1)[:, :, :3].mean(1)
+assert rows[4, 1] < 0.35 and rows[-4, 1] > 0.85 and rows[4, 2] < 0.1 and rows[-4, 2] > 0.9, rows[[4, -4]]
 
 # One portrait. The strands are drawn with a material of their own, and it has to take the color of the hair
 face.moods = {"calm": {}}
