@@ -2,6 +2,8 @@
 
 Gives people of the town other bodies, faces and portraits, made from figures on your own computer. This folder has only the tools and these instructions. The mod itself is made on your computer.
 
+**The game can't get this one from GitHub:** there is no mod in here to download. You make it with the tools below, and drop its `.zip` on the window of the game.
+
 There are two ways, and both make the same:
 
 - **The add-on for Blender:** dress a figure, press a button, and get one `.zip` that the game reads on any computer.

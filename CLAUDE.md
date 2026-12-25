@@ -10,7 +10,7 @@ Tools that make a mod for And So They Did (`../and-so-they-did`) from figures on
 - **Adults only, and always dressed.** `check.not_for` and `body.write` refuse the rest. Don't weaken either.
 - **A mod with a store figure in it keeps the license `bundle.PRIVATE`,** also when others are added. No path of this computer goes into a mod: `tests/addon.py` looks for that.
 - No "DAZ" or "Genesis" in the mod's name. Don't promise that converting is allowed: that isn't settled.
-- Nothing about the game goes into a public repository. This one is private on GitHub since December 24, 2026. Its entry is in the private half of `../pulumi-github`, never in the public list there.
+- **This repository is public** since December 24, 2026, by the owner's word. Nothing private goes in: no paths of a computer, no names of products somebody owns, no plans for the game. Its settings are in `../pulumi-github/repositories.yaml`.
 - US English, plain words, short sentences.
 
 ## Checks
