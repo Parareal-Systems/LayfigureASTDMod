@@ -124,7 +124,7 @@ Everything a person needs is inside, taken from your library while it is made: t
 
 - **A picture that Blender can't find** stops the export, and so does one that you painted on and haven't saved. The mod would lack them.
 - **A picture that isn't in your library** is left out by Layfigure without a word. `convert.py` names those. The add-on can't, so look at the figure in Blender first.
-- **Metal and the pores of skin** need a Layfigure that reads their pictures. An older one makes some clothes metal from top to bottom in Blender, and so in the portraits. In the body, such clothes have no metal.
+- **Metal and the pores of skin** need a Layfigure that reads their pictures: a newer one than its release 0.1.0. An older one makes some clothes metal from top to bottom in Blender, and so in the portraits. In the body, such clothes have no metal.
 - **Left out on purpose:** light that shines through skin, glow, and pores from a small picture that repeats.
 - **The files of the library stay where they are.** None of them is in this folder or in the add-on, and the mod has only what was made from them.
 

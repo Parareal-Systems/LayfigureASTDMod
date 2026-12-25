@@ -1,6 +1,6 @@
 # Notes for working on this repo
 
-Tools that make a mod for And So They Did (`../and-so-they-did`) from figures on the owner's computer, with the add-on Layfigure (`../Layfigure/Layfigure`): a Blender add-on in `people_exporter/`, and `convert.py` and `make_closet.py` for the command line. README.md explains them.
+Tools that make a mod for And So They Did (`../and-so-they-did`) from figures on the owner's computer, with the add-on Layfigure (`../Layfigure/Layfigure`): a Blender add-on in `people_exporter/`, and `convert.py` and `make_closet.py` for the command line. README.md explains them, and `TODO.md` has what is open.
 
 ## Rules
 
@@ -22,7 +22,7 @@ python3 -m people_exporter.check MOD --game ../and-so-they-did/content
 ```
 
 - `test.sh` takes about 15 seconds. It doesn't need Layfigure, so **convert one store figure as well** after a change, and compare its numbers: triangles, materials, how far the faces move, and that its hair is among the meshes.
-- **The closet with free bodies:** `MAKEHUMAN=FOLDER ./test.sh` tries it, too, with a few pieces. `tests/free_closet.py` alone makes the whole one, and with the word `game` at the end one with more sliders and none that are only a test. The folder has `shapes` and `assets`, as the README of `tools/people` in the game's repository says. `tests/free_closet.py` without `quick` makes the whole one in about a minute, and one may look at that.
+- **The closet with free bodies:** `MAKEHUMAN=FOLDER ./test.sh` tries it, too, with a few pieces. `tests/free_closet.py` alone makes the whole one, and with the word `game` at the end one with more sliders and none that are only a test. The folder has `shapes` and `assets`, as the README of `tools/people` in the game's repository says. The whole one takes about a minute, and one may look at it.
 - **The closet of the store:** `make_closet.py -- closet.json --few`, and look at its numbers only.
 - **The pipeline** (`.github/workflows/extension.yml`) only builds the add-on, installs it in an empty Blender and loads it. When `version` in `people_exporter/blender_manifest.toml` is a new one on `main`, it publishes the `.zip` as a release. It can't run `test.sh`: the game's bodies aren't public.
 - `gaps.py` counts where one looks into the clothes from inside. The game's own bodies have about 0.15 %.
@@ -32,7 +32,6 @@ python3 -m people_exporter.check MOD --game ../and-so-they-did/content
 
 - **Blender 5.3 shows the first change of a new shape key only with the next one.** `figure.Face` touches all keys once, or every face has the one before it on top.
 - **The skin of a closet has no trunk in its model, and none in its pictures** (`Piece.shown`). The library's own small pictures of skins aren't used: they show more than a face.
-
 - **Never change the scene in `ui.py`.** All of that happens in the second Blender.
 - **Hair of strands** is a hidden mesh without faces, and curves beside it that show it, with a material from a modifier. `figure.strands` finds them.
 - **What Blender works out lives only as long as somebody holds it:** keep `evaluated_geometry()` in a variable while its parts are used.
