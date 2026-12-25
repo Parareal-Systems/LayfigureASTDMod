@@ -22,6 +22,7 @@ python3 -m people_exporter.check MOD --game ../and-so-they-did/content
 ```
 
 - `test.sh` takes about 15 seconds. It doesn't need Layfigure, so **convert one store figure as well** after a change, and compare its numbers: triangles, materials, how far the faces move, and that its hair is among the meshes.
+- **The pipeline** (`.github/workflows/extension.yml`) only builds the add-on, installs it in an empty Blender and loads it. When `version` in `people_exporter/blender_manifest.toml` is a new one on `main`, it publishes the `.zip` as a release. It can't run `test.sh`: the game's bodies aren't public.
 - `gaps.py` counts where one looks into the clothes from inside. The game's own bodies have about 0.15 %.
 - On this computer, pin Blender to the efficiency cores (`taskset -c 16-27`), and run no more than two at once.
 

@@ -2,7 +2,7 @@
 
 Gives people of the town other bodies, faces and portraits, made from figures on your own computer. This folder has only the tools and these instructions. The mod itself is made on your computer.
 
-**The game can't get this one from GitHub:** there is no mod in here to download. You make it with the tools below, and drop its `.zip` on the window of the game.
+**The game can't get this one from GitHub:** what is there to download is the add-on for Blender, and no mod. You make the mod with the tools below, and drop its `.zip` on the window of the game.
 
 There are two ways, and both make the same:
 
@@ -21,7 +21,7 @@ It needs [Blender](https://www.blender.org) 5.3 or later. For figures of the nin
 
 ## With the add-on
 
-1. `./build.sh` makes `dist/people_exporter-0.1.0.zip`. In Blender: **Edit > Preferences > Get Extensions**, then **Install from Disk** in the menu at the top right.
+1. Get `people_exporter-VERSION.zip` from the [newest release](https://github.com/Parareal-Systems/LayfigureASTDMod/releases/latest). In Blender: **Edit > Preferences > Get Extensions**, then **Install from Disk** in the menu at the top right. `./build.sh` makes the same file in `dist/`.
 2. In the game, open **Mods**, then the guides. The game writes a folder `modding/game` with its own files. The add-on finds it by itself, or you choose it in the add-on's preferences. It says who lives in the town, and how old they are.
 3. Load a figure with Layfigure and dress it. In the sidebar of the 3D view (key N) is the tab **So They Did**.
 4. Choose the person, and under **What They Wear** press the brush at the clothes that take the person's own color. What is hidden isn't exported.
@@ -36,6 +36,8 @@ The figure can stand anywhere, in any pose, and turned to any side. It has to st
 **A body of your own,** such as `people/start.glb` from the game's guides, has to have the game's bones, and may have its nine faces as shape keys. Then the license is yours to choose, under **The Mod**.
 
 ## With convert.py
+
+It isn't in the add-on's `.zip`: get this whole folder, with `git clone` or as **Source code** beside the release.
 
 1. Get the game's own files: open **Mods** in the game, then the guides. Beside them the game writes a folder called `game`. The tool looks there for who lives in the town, and how old they are.
 2. Copy `cast.example.json` to `cast.json`, and say in it where things are and who gets which figure.
