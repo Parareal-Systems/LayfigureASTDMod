@@ -69,7 +69,8 @@ def change(j, data, index):
     if "sparse" not in a:
         return float(np.linalg.norm(numbers(j, data, index), axis=1).max()) if "bufferView" in a else 0.0
     view = j["bufferViews"][a["sparse"]["values"]["bufferView"]]
-    return float(np.linalg.norm(np.frombuffer(data, "<f4", a["sparse"]["count"] * 3, view["byteOffset"]).reshape(-1, 3), axis=1).max())
+    kind, whole = ("<i2", 32767) if a["componentType"] == 5122 else ("<f4", 1)
+    return float(np.linalg.norm(np.frombuffer(data, kind, a["sparse"]["count"] * 3, view["byteOffset"]).reshape(-1, 3) / whole, axis=1).max())
 
 
 def body(path):
@@ -135,6 +136,45 @@ def body(path):
                    "dyed": sum(m["name"].startswith("top.") for m in j.get("materials", [])), "megabytes": round(os.path.getsize(path) / 1e6, 1)}
 
 
+SLOTS = ("hair", "top", "bottom", "whole", "shoes", "extra")
+TRUNK = ("pelvis", "spine_01", "spine_02")                # skin on these is under clothes, always, and so it is in no file
+
+
+def closet(mod, name):
+    """What is wrong with a closet, one line each."""
+    wrong, home = [], os.path.join(mod, "closets")
+    with open(os.path.join(home, name + ".json"), encoding="utf-8") as f:
+        text = f.read()
+    j = json.loads(text)
+    files = set(re.findall(r'"([a-z0-9_]+/[a-z0-9_]+\.(?:glb|webp))"', text))
+    wrong += [f"{file} is missing" for file in sorted(files) if not os.path.isfile(os.path.join(home, *file.split("/")))]
+    wrong += [f"{file} belongs to nothing" for file in sorted(f"{name}/{f}" for f in os.listdir(os.path.join(home, name))) if file not in files]
+    if not j["skins"]:
+        wrong.append("there is no skin")
+    by = {slot: [p for p in j["pieces"] if p["slot"] == slot] for slot in SLOTS}
+    if sum(map(len, by.values())) != len(j["pieces"]):
+        wrong.append("a piece has a slot that the game doesn't know")
+    if not by["whole"] and not any(p.get("with") for p in by["top"]):
+        wrong.append("nothing covers a whole person")
+    sliders = {s["id"] + sign for s in j["sliders"] for sign in "+-"}
+    for file in sorted(f for f in files if f.endswith(".glb")):
+        if not os.path.isfile(os.path.join(home, *file.split("/"))):
+            continue
+        g, data = look(os.path.join(home, *file.split("/")))
+        for mesh in g["meshes"]:
+            for face in set(mesh["extras"]["targetNames"]) - sliders - set(glb.FACES):
+                wrong.append(f"{file}: {mesh['name']} has a slider {face} that isn't in the list")
+            for part in mesh["primitives"]:
+                at = numbers(g, data, part["attributes"]["POSITION"])
+                if not np.isfinite(at).all() or np.abs(at).max() > 3:
+                    wrong.append(f"{file}: {mesh['name']} has points that are nowhere")
+                if file == j["body"] and mesh["name"] in ("Head", "Body"):
+                    bone = np.take_along_axis(numbers(g, data, part["attributes"]["JOINTS_0"]), numbers(g, data, part["attributes"]["WEIGHTS_0"]).argmax(1)[:, None], 1)[:, 0]
+                    if bare := int(np.isin(bone, [glb.BONES.index(b) for b in TRUNK]).sum()):
+                        wrong.append(f"{file}: {bare} points of the skin are on the trunk. They have to stay out")
+    return wrong
+
+
 def folder(mod, people=None):
     """Everything that is wrong with a mod, one line each."""
     wrong = []
@@ -151,6 +191,8 @@ def folder(mod, people=None):
     for path in sorted(glob.glob(os.path.join(glob.escape(mod), "**", "*"), recursive=True)):
         name = os.path.relpath(path, mod).replace(os.sep, "/")
         kind, _, rest = name.partition("/")
+        if kind == "closets" and rest.endswith(".json"):
+            wrong += [f"{name}: {w}" for w in closet(mod, rest[:-5])]
         if name.lower().endswith(SOURCE_FILES):
             wrong.append(f"{name}: a file of the store has no place in a mod")
         if kind not in ("people", "portraits") or not os.path.isfile(path):

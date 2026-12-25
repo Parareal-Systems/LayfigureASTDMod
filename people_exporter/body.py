@@ -30,6 +30,7 @@ class Piece:
         self.obj, self.kind = obj, kind                 # kind: skin, wear, hair, face (eyes, mouth, lashes, brows)
         self.dye, self.tint = dye, tint                 # in the color of the person's clothes, or in one of its own
         self.calm, self.moved = None, {}
+        self.shown = None                               # which faces come along, when the picture should have no more than those
 
 
 def calm_modifiers(objects):
@@ -69,7 +70,10 @@ def capture(pieces, faces, set_dials):
 
 def joints_of(arm):
     """Where the figure's joints are, by the names of the game's bones."""
-    at = {ours: np.array(arm.matrix_world @ arm.pose.bones[theirs].head, float) for ours, theirs in FROM.items()}
+    return hips({ours: np.array(arm.matrix_world @ arm.pose.bones[theirs].head, float) for ours, theirs in FROM.items()})
+
+
+def hips(at):
     # The hips of the game lie between the legs' joints. A figure's own lie higher, and it would sink into chairs
     middle = (at["thigh_l"] + at["thigh_r"]) / 2
     at["pelvis"] = middle + np.array([0, -0.01, 0.015]) * (middle[2] - at["foot_l"][2])
@@ -166,20 +170,40 @@ def thin(piece, share, keep_faces=None, protect=None):
     return at, corners, uvs, slot, near
 
 
-def of_strips(piece):
-    """Brows and lashes are hundreds of hairs with a few triangles each. Fewer of those would only leave scraps."""
+def strips(piece):
+    """For every point, the first point of what it hangs together with."""
     to = np.arange(len(piece.obj.data.vertices))
     edges = np.array([e.vertices[:] for e in piece.obj.data.edges]).reshape(-1, 2)
     while len(edges):
         low = to[edges].min(1)
         new = to.copy()
-        np.minimum.at(new, edges[:, 0], low)
-        np.minimum.at(new, edges[:, 1], low)
+        for side in (0, 1):                              # each root takes the lowest that any of its points knows of
+            np.minimum.at(new, to[edges[:, side]], low)
+        while (new[new] != new).any():
+            new = new[new]
         if (new == to).all():
             break
         to = new
-    count = len(np.unique(to))
+    return to
+
+
+def of_strips(piece):
+    """Brows and lashes are hundreds of hairs with a few triangles each. Fewer of those would only leave scraps."""
+    count = len(np.unique(strips(piece)))
     return count > 50 and len(piece.obj.data.polygons) / count < 30
+
+
+def largest(piece, show, most):
+    """Of hair made of strips, those that cover most, and no more triangles than that."""
+    mesh = piece.obj.data
+    whose = strips(piece)[[p.vertices[0] for p in mesh.polygons]]
+    names, which = np.unique(whose, return_inverse=True)
+    area = np.bincount(which, [p.area if s else 0 for p, s in zip(mesh.polygons, show)], len(names))
+    count = np.bincount(which, [len(p.vertices) - 2 if s else 0 for p, s in zip(mesh.polygons, show)], len(names))
+    order = np.argsort(-area / np.maximum(count, 1) ** 0.5)
+    keep = np.zeros(len(names), bool)
+    keep[order[np.cumsum(count[order]) <= most]] = True
+    return show & keep[which]
 
 
 def ribbons(piece, count):
@@ -378,11 +402,15 @@ def take_material(out, name, material, piece, size, folder):
                 rgb, color = np.outer((grey * 0.78 / max(np.median(seen), 0.05)).clip(0, 1), to), np.ones(3)
         if rgb is None and alpha is not None:
             rgb, color = np.tile(bright_to_seen(color), (size * size, 1)), np.ones(3)
+        shown = drawn_on(piece, list(piece.obj.data.materials).index(material), size) if piece.shown is not None else None
+        if rgb is not None and shown is not None:        # what is left out of the model isn't in its picture either
+            rgb = np.where(shown[:, None], rgb, rgb[shown].mean(0) if shown.any() else 0.5)
         if rgb is not None:
             picture = webp(rgb, alpha, size, folder)
         normal, dull = upstream_node(shader.inputs["Normal"]), upstream(shader.inputs["Roughness"])
         if normal and not any(link.from_node.type == "MAPPING" for link in normal.inputs["Vector"].links):
-            bumps = webp(pixels(normal.image, size)[:, :3], None, size, folder)    # (one that repeats is too fine for a game)
+            waves = pixels(normal.image, size)[:, :3]    # (one that repeats is too fine for a game)
+            bumps = webp(waves if shown is None else np.where(shown[:, None], waves, [0.5, 0.5, 1.0]), None, size, folder)
         # Metal counts only with a picture that says where it is: an older Layfigure makes the whole of such clothes metal
         half, where = size // 2, upstream(shader.inputs["Metallic"])
         seen = pixels(dull, half)[:, 0].clip(SMOOTHEST, 1) if dull and piece.kind != "hair" else np.full(half * half, rough)
@@ -395,9 +423,36 @@ def take_material(out, name, material, piece, size, folder):
     out.material(name, color, rough, picture, bumps, alpha is not None, shine=shine, metal=metal)
 
 
+def drawn_on(piece, slot, size):
+    """The pixels of a picture that the faces to be shown use, and a few around them."""
+    mesh = piece.obj.data
+    mesh.calc_loop_triangles()
+    count = len(mesh.loop_triangles)
+    loops, face, which = np.empty(count * 3, np.int32), np.empty(count, np.int32), np.empty(count, np.int32)
+    mesh.loop_triangles.foreach_get("loops", loops)
+    mesh.loop_triangles.foreach_get("polygon_index", face)
+    mesh.loop_triangles.foreach_get("material_index", which)
+    uvs = np.empty(len(mesh.loops) * 2, np.float32)
+    mesh.uv_layers.active.uv.foreach_get("vector", uvs)
+    uvs = uvs.reshape(-1, 2)[loops].reshape(-1, 3, 2)[piece.shown[face] & (which == slot)]
+    uvs = uvs - np.floor(uvs.min(1, keepdims=True) + 1e-4) if len(uvs) else uvs
+    out, steps = np.zeros((size, size), bool), 14
+    for i in range(steps + 1):
+        for j in range(steps + 1 - i):
+            at = np.clip((uvs[:, 0] * i + uvs[:, 1] * j + uvs[:, 2] * (steps - i - j)) / steps * size, 0, size - 1).astype(int)
+            out[at[:, 1], at[:, 0]] = True
+    for _ in range(max(2, size // 200)):
+        out[1:] |= out[:-1].copy()
+        out[:-1] |= out[1:].copy()
+        out[:, 1:] |= out[:, :-1].copy()
+        out[:, :-1] |= out[:, 1:].copy()
+    return out.ravel()
+
+
 # -- the whole body ---------------------------------------------------------------------------------------------------
-def covered(skin, garments, neckline):
+def covered(skin, garments, neckline, deep=0.003):
     """
+    deep: skin that lies so far over the cloth counts as under it, too.
     The points of the skin with cloth above them, and those of them that nobody can look at: two rings at every edge of the
     cloth are left out, and at the neckline whatever has the cloth further off than two centimeters.
     """
@@ -405,13 +460,20 @@ def covered(skin, garments, neckline):
     hidden, inner = np.zeros(len(skin.calm), bool), np.zeros(len(skin.calm), bool)
     for i, v in enumerate(skin.obj.data.vertices):
         at = Vector(skin.calm[i])
-        off = [hit[3] for hit in (t.ray_cast(at - v.normal * 0.003, v.normal, 0.08) for t in trees) if hit[0] is not None]
+        off = [hit[3] - deep + 0.003 for hit in (t.ray_cast(at - v.normal * deep, v.normal, 0.077 + deep) for t in trees) if hit[0] is not None]
         hidden[i], inner[i] = bool(off), bool(off) and (not neckline[i] or min(off) < 0.023)
     edges = np.array([e.vertices[:] for e in skin.obj.data.edges])
     for _ in range(2):
         edge = inner[edges[:, 0]] != inner[edges[:, 1]]
         inner[edges[edge].ravel()] = False
     return hidden, inner
+
+
+def trunk_of(skin, main, joints):
+    """The points above a hand's width under the shoulders, those a neckline may show, and those that clothes have to cover."""
+    above = skin.calm[:, 2] > joints["upperarm_l"][2] - 0.06 * (skin.calm[:, 2].max() - joints["foot_l"][2])
+    trunk = np.isin(main, TRUNK) | np.array([any(skin.obj.vertex_groups[g.group].name.endswith("_pectoral") and g.weight > 0.3 for g in v.groups) for v in skin.obj.data.vertices], bool)
+    return above, above & np.isin(main, NECKLINE), trunk
 
 
 RIBBONS = 700
@@ -439,12 +501,10 @@ def write(path, arm, pieces, tall=None, most=40_000, size=1024):
     """
     skin, joints, into = pieces[0], joints_of(arm), bones_above(arm)
     weight = {p: weights(p.obj, into) for p in pieces}
-    main = weight[skin].argmax(1)
     worn = [p for p in pieces if p.kind == "wear" and len(p.obj.data.polygons)]
-    top, foot = skin.calm[:, 2].max(), joints["foot_l"][2]
-    above = skin.calm[:, 2] > joints["upperarm_l"][2] - 0.06 * (top - foot)   # a hand's width under the shoulders
-    hidden, inner = covered(skin, worn, above & np.isin(main, NECKLINE))
-    trunk = np.isin(main, TRUNK) | np.array([any(skin.obj.vertex_groups[g.group].name.endswith("_pectoral") and g.weight > 0.3 for g in v.groups) for v in skin.obj.data.vertices], bool)
+    top = skin.calm[:, 2].max()
+    above, neckline, trunk = trunk_of(skin, weight[skin].argmax(1), joints)
+    hidden, inner = covered(skin, worn, neckline)
     if trunk.any() and hidden[trunk].mean() < 0.85:
         raise SystemExit(f"The clothes cover only {hidden[trunk].mean():.0%} of the trunk. Everybody in the game is dressed: add a top and trousers or a skirt")
     under = trunk & ~above                               # what a neckline shows stays. The rest of the trunk is never written

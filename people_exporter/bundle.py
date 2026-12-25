@@ -10,7 +10,7 @@ NAME = "Layfigure People"
 # Figures of the store are the work of their makers, and nobody may hand them on
 PRIVATE = "Only for whoever made it, on their own computers. Don't pass it on"
 CARD, SOURCES = "mod.json", "_sources.json"             # the game leaves names with _ alone
-OURS = re.compile(r"mod\.json|_sources\.json|people/[a-z][a-z0-9_]*\.glb|portraits/[a-z][a-z0-9_]*/[a-z_]+\.png")
+OURS = re.compile(r"mod\.json|_sources\.json|closets/[a-z][a-z0-9_]*(\.json|/[a-z0-9][a-z0-9_]*\.(glb|webp))|people/[a-z][a-z0-9_]*\.glb|portraits/[a-z][a-z0-9_]*/[a-z_]+\.png")
 MOST = 200_000_000                                       # bytes in one file: the game reads no larger ones
 
 
@@ -44,13 +44,13 @@ def after(version):
     return f"{start}{int(last) + 1}" if last else f"{version or '1'}.1"
 
 
-def card(mod, name=NAME, maker="", license=PRIVATE, id=ID):
+def card(mod, name=NAME, maker="", license=PRIVATE, id=ID, about="Other bodies and faces for people of the town."):
     """The mod.json. Every change gets a new number, so that everybody can tell which one they have."""
     os.makedirs(mod, exist_ok=True)
     before = _read(os.path.join(mod, CARD))
     _write(os.path.join(mod, CARD), {
         "id": id, "name": name.strip() or NAME, "version": after(before["version"]) if before else "1.0", "maker": maker.strip() or "Somebody",
-        "license": license.strip() or PRIVATE, "format": 1, "about": "Other bodies and faces for people of the town."})
+        "license": license.strip() or PRIVATE, "format": 1, "about": about})
 
 
 def note_sources(mod, who, files, license):

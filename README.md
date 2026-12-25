@@ -4,7 +4,9 @@ Gives people of the town other bodies, faces and portraits, made from figures on
 
 **The game can't get this one from GitHub:** what is there to download is the add-on for Blender, and no mod. You make the mod with the tools below, and drop its `.zip` on the window of the game.
 
-There are two ways, and both make the same:
+**Or make people in the game itself:** [a closet](#a-closet-for-the-game) puts sliders, skins, eyes, hair and clothes from your library on the game's page about people. You shape and dress them there.
+
+For one finished person there are two ways, and both make the same:
 
 - **The add-on for Blender:** dress a figure, press a button, and get one `.zip` that the game reads on any computer.
 - **`convert.py`:** a list says who gets which figure, and all of them are made in one go.
@@ -78,6 +80,44 @@ And for each person:
 
 Paths can begin with `~`, or start at the folder of `cast.json`.
 
+## A closet for the game
+
+A closet is one body with sliders, and skins, eyes, hair and clothes that fit it. With it in the game, open **People of the town**, choose a grown-up, and press **Shape and dress**.
+
+As with `convert.py`, get this whole folder: the add-on's `.zip` doesn't have it.
+
+1. Copy `closet.example.json` to `closet.json`, and say in it where things are.
+2. Try it with a few things first. That takes about a minute:
+
+   ```
+   blender -b --factory-startup --python-exit-code 1 --python make_closet.py -- closet.json --few
+   ```
+
+3. Run it again without `--few`. With the numbers of the example it takes some minutes. `--out FOLDER` and `--zip FILE` work as above.
+
+| Field | What it says | Without it |
+| --- | --- | --- |
+| `layfigure`, `libraries`, `mods`, `maker` | As in `cast.json` | They are needed, but for `maker` |
+| `name` | What the closet is called in the game | My library |
+| `figure`, `add` | The figure, with its eyes, mouth, lashes, brows and first skin, and without hair and clothes | They are needed |
+| `start` | Sliders that are always on, by their names, such as `{"Base Feminine": 0.5}` | The figure as it is |
+| `people` | Parts of names: only these characters become sliders | As many different ones as `most` allows |
+| `clothes` | Beginnings of paths: only clothes from there | All that are made for the figure |
+| `skip` | Words: whatever has one of them in its path or name stays out | Nothing more than the tool leaves out itself |
+| `most` | How many of each kind: `people`, `heads`, `bodies`, `sliders`, `hair`, `clothes`, `skins`, `eyes`, and `paints` for each piece | As in the example |
+
+- **Characters become three kinds of sliders:** all of somebody, only their body, and their head in parts. So a face can have the nose of one and the mouth of another.
+- **Clothes follow the skin under them** when a slider moves it. They are put a few millimeters over the skin first, because clothes of different makers have to go over each other.
+- **Skins** count when a preset paints all of the body. Make-up alone is left out.
+
+**What a closet never has:**
+
+- **Children.** Sliders that are about being young are left out by their names. The others are measured: a shape that is too small, or has too large a head for its body, is left out or only goes as far as a grown-up does. The game checks all sliders together once more.
+- **Anybody undressed.** The skin of the trunk isn't in the model, and is painted over in the pictures. Each top says which trousers and skirts it goes with, and the game offers nothing else. What covers too little is left out.
+- **High heels,** because people stand flat in the game.
+
+Everything under [Before you begin](#before-you-begin) counts for a closet, too. It has many products in it, and is only for you.
+
 ## What is in the mod
 
 Everything a person needs is inside, taken from your library while it is made: the shape with its nine faces, the hair, the clothes, and for each of them the picture, the color over it, the holes, the bumps, how rough it is, and where clothes have metal. The game never looks for your library. Pictures are made smaller, and one that is the same all over becomes a number.
@@ -110,6 +150,9 @@ Everything a person needs is inside, taken from your library while it is made: t
 | `check.py` | Reads a finished mod and says what doesn't fit |
 | `link.py` | Finds Layfigure in this Blender |
 | `convert.py` | Reads `cast.json`, and loads and dresses the figures through Layfigure |
+| `make_closet.py` | Reads `closet.json`, and makes a closet |
+| `closet.py` | Measures what sliders do, fits clothes over the body, and writes all of it. It asks a source for everything |
+| `store.py` | The source that reads your library through Layfigure |
 | `test.sh` | Builds the add-on and tries everything with one of the game's own free bodies, in a Blender with settings of its own |
 | `old/` | `make.py` and `render.py` as they were in the game's repository until December 23, 2026. Nothing uses them |
 
