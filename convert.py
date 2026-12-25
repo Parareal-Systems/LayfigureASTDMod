@@ -24,16 +24,16 @@ def full(path, base):
     return os.path.normpath(path if os.path.isabs(path) else os.path.join(base, path))
 
 
-def settings(path):
+def settings(path, folders=("layfigure", "game", "mods")):
     with open(path, encoding="utf-8-sig") as f:
         cast = json.load(f)
     base = os.path.dirname(os.path.abspath(path))
-    for name in ("layfigure", "game", "mods"):
+    for name in folders:
         if name not in cast:
-            raise SystemExit(f"{path}: \"{name}\" is missing. cast.example.json has all of them")
+            raise SystemExit(f"{path}: \"{name}\" is missing. The example beside this file has all of them")
         cast[name] = full(cast[name], base)
     cast["libraries"] = [full(p, base) for p in cast["libraries"]]
-    for folder in (cast["layfigure"], cast["game"], *cast["libraries"]):
+    for folder in (*(cast[name] for name in folders if name != "mods"), *cast["libraries"]):
         if not os.path.isdir(folder):
             raise SystemExit(f"{path}: there is no folder {folder}")
     return cast

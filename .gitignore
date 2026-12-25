@@ -17,10 +17,13 @@
 daz/
 mods/
 layfigure_people/
+layfigure_closet/
 
 # Says where things are on this computer
 /cast*.json
 !/cast.example.json
+/closet*.json
+!/closet.example.json
 
 __pycache__/
 *.pyc

@@ -195,6 +195,11 @@ class Face:
 
     @staticmethod
     def _shapes(pieces):
+        for p in pieces:                                 # Blender 5.3 shows the first change of a new shape key only with the next one
+            for key in p.obj.data.shape_keys.key_blocks[1:] if p.obj.data.shape_keys else ():
+                key.value = 0
+        bpy.context.view_layer.update()
+
         def put(dials):
             for p in pieces:
                 keys = p.obj.data.shape_keys.key_blocks if p.obj.data.shape_keys else {}
