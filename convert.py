@@ -54,7 +54,8 @@ def dress(cast, look):
     arm = link.part("bl.common").figure_of(bpy.context.active_object)
     if arm is None or "hip" not in arm.data.bones or "l_upperarm" not in arm.data.bones:
         raise SystemExit(f"{look['figure']}: this is no figure of the ninth generation. Others have other bones")
-    for path in look.get("add", []):
+    # Hair last: its cap has a surface called Head, like the skin, and a skin put on after it would paint over the cap
+    for path in sorted(look.get("add", []), key=lambda p: "/hair/" in p.lower()):
         bpy.context.view_layer.objects.active = arm
         if bpy.ops.layfigure.load(path=path) != {"FINISHED"}:
             raise SystemExit(f"{path}: it can't be loaded")

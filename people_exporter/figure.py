@@ -82,6 +82,21 @@ def kind_of(obj, arm, hair=()):
     return "hair" if not len(obj.data.polygons) or (any(w.lower() in name for w in hair) if hair else HAIR.search(name)) else "wear"
 
 
+def solid(pieces):
+    """What to say about lashes and caps that one can't see through. In the game they would be black bars and a helmet."""
+    def pictures(piece, socket):
+        shaders = [body.shader_of(m) for m in piece.obj.data.materials]
+        return {picture.name for s in shaders if s for picture in [body.upstream(s.inputs[socket])] if picture}
+    skin, out = set().union(*(pictures(p, "Base Color") for p in pieces if p.kind == "skin")), []
+    for p in pieces:
+        name = p.obj.name
+        if "lash" in name.lower() and not pictures(p, "Alpha"):
+            out.append(f"{name} has no picture that says where there are no lashes, so they are solid. Put on a material for eyelashes")
+        elif p.kind == "hair" and pictures(p, "Base Color") & skin and not pictures(p, "Alpha"):
+            out.append(f"{name} has the picture of the skin and covers the forehead. The skin was put on after the hair: put the hair on once more")
+    return out
+
+
 def pieces_of(arm, look):
     """The skin first, and what every other piece is. look["pieces"] may say it for each of them, by name."""
     chosen, dyed, found = look.get("pieces"), [w.lower() for w in look.get("dye", [])], set()

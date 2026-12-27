@@ -16,6 +16,7 @@ SHARE = {"top": 0.3, "bottom": 0.25, "whole": 0.15, "shoes": 0.15, "extra": 0.15
 # and for clothes, and the heads that people made after pictures of somebody real
 SKIP = (r"\bHD\b|details?\b|asymmetry|strength|automatic|corrective|focal|cavity|realism|\bfix\b|\bfit\b|adjust|nipple|areola|genital|navel|\b(left|right)\b"
         r"|/photo\b|/morph loader|/general/misc|/tools\b|/eyelashes")
+PART_OF_HAIR = r"(?i)(?<!and )\b(bun|bangs?|beard|mustache|moustache|clips?|pins?|extensions?|flyaways|bow)\b"
 # Clothes that nobody goes to town in, and those of children
 NOT_WORN = r"\bbras?\b|bralette|pant(y|ies)\b|thong|lingerie|underwear|undies|bikini|\bbriefs?\b|boxers?\b|garter|swim|\bnude\b|school"
 HEAD, BODY = re.compile(r"(?i)[ _]*\bhead\b\s*$|_head\s*$"), re.compile(r"(?i)[ _]*\bbody\b\s*$|_body\s*$")
@@ -129,7 +130,8 @@ class Store:
             slot = next((slot for slot, words in closet.SLOTS.items() if re.search(rf"(?i)\b({words})\b", name)), "extra")
             kinds.setdefault(slot, []).append(r)
         some = [r for slot, share in SHARE.items() for r in spread(kinds.get(slot, []), max(1, round(self.most["clothes"] * share)), self._maker)]
-        hair = spread(self._rows("HAIR"), self.most["hair"], self._maker)
+        # Whole hair first: a bun or a beard alone goes over other hair
+        hair = spread(sorted(self._rows("HAIR"), key=lambda r: bool(re.search(PART_OF_HAIR, r.name.replace("_", " ")))), self.most["hair"], self._maker)
         self.say(f"CLOTHES {len(some)} of {len(rows)}, HAIR {len(hair)} of {len(self._rows('HAIR'))}")
         return [closet.Garment(closet.shown(r.name), hair=r in hair, picture=r.thumb, key=r.path) for r in hair + some]
 

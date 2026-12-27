@@ -31,6 +31,7 @@ class Piece:
         self.dye, self.tint = dye, tint                 # in the color of the person's clothes, or in one of its own
         self.calm, self.moved = None, {}
         self.shown = None                               # which faces come along, when the picture should have no more than those
+        self.made_for, self.weights = None, None        # for what hair.py made: the hair it belongs to, and what moves its points
 
 
 def calm_modifiers(objects):
@@ -206,37 +207,6 @@ def largest(piece, show, most):
     return show & keep[which]
 
 
-def ribbons(piece, count):
-    """The strands are too heavy for a game: every so many-th becomes a flat ribbon that lies on the head."""
-    mesh, coords, after = piece.obj.data, piece.calm, {}
-    for e in mesh.edges:
-        a, b = sorted(e.vertices)
-        after.setdefault(a, b)
-    chains = []
-    for start in sorted(set(after) - set(after.values())):
-        chain = [start]
-        while chain[-1] in after:
-            chain.append(after[chain[-1]])
-        chains.append(chain)
-    if not chains:
-        raise SystemExit(f"{piece.obj.name}: the hair has no strands")
-    middle, at, corners, near = coords.mean(axis=0), [], [], []
-    for k in np.random.default_rng(7).permutation(len(chains))[:count]:
-        which = np.array(chains[k])[np.linspace(0, len(chains[k]) - 1, 6).round().astype(int)]
-        line = coords[which]
-        side = np.cross(np.gradient(line, axis=0), line - middle)
-        side /= np.maximum(np.linalg.norm(side, axis=1, keepdims=True), 1e-6)
-        width = np.array([0.0045, 0.005, 0.005, 0.0045, 0.003, 0.0008])[:, None]
-        first = len(at) * 12
-        at.append(np.concatenate([line - side * width, line + side * width]))
-        near.append(np.concatenate([which, which]))
-        for i in range(5):
-            a, b, c, d = first + i, first + i + 1, first + 7 + i, first + 6 + i
-            corners += [(a, b, c), (a, c, d)]
-    at, corners = np.concatenate(at), np.array(corners)
-    return at, corners, np.zeros((len(corners), 3, 2)), np.zeros(len(corners), int), np.concatenate(near)
-
-
 # -- pictures ---------------------------------------------------------------------------------------------------------
 def shader_of(material):
     return next((n for n in material.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None) if material and material.node_tree else None
@@ -270,6 +240,9 @@ def tint(socket):
     return color.clip(0, 1)
 
 
+SOLID = 0.4                                              # so much of a pixel has to be there for the game to draw it
+
+
 def pixels(image, size):
     if not min(image.size):
         raise SystemExit(f"The picture {os.path.basename(image.filepath.replace(chr(92), '/')) or image.name} can't be found or read, and without it the bundle isn't whole")
@@ -281,6 +254,18 @@ def pixels(image, size):
     bpy.data.images.remove(small)
     out = out.reshape(-1, channels)
     return np.repeat(out[:, :1], 3, 1) if channels < 3 else out
+
+
+def filled(alpha, whole):
+    """
+    What a smaller picture says is solid, made as much as in the whole one. A strand that is thinner than a pixel only leaves a
+    faint one, which a game doesn't draw, and so hair would get thinner with every step.
+    """
+    want = (whole > SOLID).mean()
+    if not 0 < want < 1 or (alpha > SOLID).mean() >= want:
+        return alpha
+    least = max(np.quantile(alpha, 1 - want), 0.02)
+    return (alpha * min(SOLID * 1.01 / least, 6)).clip(0, 1)
 
 
 def webp(rgb, alpha, size, folder):
@@ -364,8 +349,11 @@ def paint(materials, color):
 
 
 def shade(piece):
-    """The color of hair, as it looks: for brows that nobody gave a color."""
-    for material in piece.obj.data.materials:
+    """The color of hair, as it looks: for brows that nobody gave a color. What covers most of it counts."""
+    area = np.zeros(max(len(piece.obj.data.materials), 1))
+    for f in piece.obj.data.polygons:
+        area[min(f.material_index, len(area) - 1)] += f.area
+    for material in [piece.obj.data.materials[i] for i in np.argsort(-area, kind="stable") if i < len(piece.obj.data.materials)]:
         shader = shader_of(material)
         if shader:
             base = shader.inputs["Base Color"]
@@ -389,8 +377,12 @@ def take_material(out, name, material, piece, size, folder):
         holes = upstream(shader.inputs["Alpha"])
         rgb = pixels(source, size)[:, :3] if source else None
         if holes:
-            alpha = pixels(holes, size)
-            alpha = alpha[:, 3] if alpha.shape[1] == 4 and alpha[:, 3].min() < 0.99 else alpha[:, 0]
+            alpha, whole = pixels(holes, size), pixels(holes, min(2048, max(holes.size))) if piece.kind == "hair" else None
+            # What Blender takes is what is plugged in. A picture can have holes in its colors, and beside them an alpha that is nearly full
+            plug = shader.inputs["Alpha"].links[0]
+            colors = plug.from_node.type == "TEX_IMAGE" and plug.from_socket.name == "Color"
+            channel = 3 if not colors and alpha.shape[1] == 4 and alpha[:, 3].min() < 0.99 else 0
+            alpha = alpha[:, channel] if whole is None else filled(alpha[:, channel], whole[:, channel])
             if alpha.min() > 0.9:
                 alpha = None
         if piece.dye or piece.tint is not None:
@@ -476,14 +468,11 @@ def trunk_of(skin, main, joints):
     return above, above & np.isin(main, NECKLINE), trunk
 
 
-RIBBONS = 700
-
-
 def shares(pieces, skin_faces, most):
     """How much of its triangles each piece keeps, so that all of them together are few enough."""
-    count = {p: sum(len(f.vertices) - 2 for f in p.obj.data.polygons) or RIBBONS * 10 for p in pieces}
+    count = {p: sum(len(f.vertices) - 2 for f in p.obj.data.polygons) for p in pieces}
     count[pieces[0]] = skin_faces
-    whole = {p for p in pieces if count[p] <= 800 or not len(p.obj.data.polygons) or of_strips(p)}
+    whole = {p for p in pieces if count[p] <= 800 or p.made_for or of_strips(p)}
     room, share = max(most - sum(count[p] for p in whole), most // 3), {}
     # The skin has the face in it, and of what is in the mouth one sees little
     want = {p: count[p] ** 0.75 * (2.2 if p.kind == "skin" else 0.4 if "Mouth" in p.obj.name else 1) for p in pieces if p not in whole}
@@ -494,13 +483,19 @@ def shares(pieces, skin_faces, most):
     return share
 
 
-def write(path, arm, pieces, tall=None, most=40_000, size=1024):
+def write(path, arm, pieces, tall=None, most=48_000, size=1024):
     """
     Writes a body. The first piece is the skin; capture() was there before. Everybody is dressed: skin under clothes isn't
     written at all, and a figure whose clothes leave the trunk open is refused.
     """
+    from . import hair
     skin, joints, into = pieces[0], joints_of(arm), bones_above(arm)
     weight = {p: weights(p.obj, into) for p in pieces}
+    locks, eyes = [p for p in pieces if p.kind == "hair"], [p.calm for p in pieces if p.kind == "face" and "eyes" in p.obj.name.lower()]
+    if locks and eyes:
+        dressed, _ = hair.ready(locks, skin, weight[skin], weight.get, np.concatenate(eyes), most // 3)
+        pieces = [p for p in pieces if p not in locks] + dressed
+        weight |= {p: p.weights for p in dressed if p.made_for}
     worn = [p for p in pieces if p.kind == "wear" and len(p.obj.data.polygons)]
     top = skin.calm[:, 2].max()
     above, neckline, trunk = trunk_of(skin, weight[skin].argmax(1), joints)
@@ -525,16 +520,14 @@ def write(path, arm, pieces, tall=None, most=40_000, size=1024):
     names, known = set(glb.BONES) | {"Head", "Body"}, {}
     folder = bpy.app.tempdir
     for p in pieces:
-        strands = not len(p.obj.data.polygons)
-        if strands:
-            at, corners, uvs, slot, near = ribbons(p, RIBBONS)
-        else:
-            clear = np.array([m is None or seen_through(m) for m in p.obj.data.materials] or [False])
-            slots = np.array([f.material_index for f in p.obj.data.polygons])
-            show = ~clear[np.minimum(slots, len(clear) - 1)] & (keep if p is skin else True)
-            if not show.any():
-                continue
-            at, corners, uvs, slot, near = thin(p, share.get(p, 1.0), show, (lambda c: c.z > neck) if p is skin else None)
+        if not len(p.obj.data.polygons):
+            raise SystemExit(f"{p.obj.name} has no faces, and it isn't known where the head is that it grows on: the figure needs eyes")
+        clear = np.array([m is None or seen_through(m) for m in p.obj.data.materials] or [False])
+        slots = np.array([f.material_index for f in p.obj.data.polygons])
+        show = ~clear[np.minimum(slots, len(clear) - 1)] & (keep if p is skin else True)
+        if not show.any():
+            continue
+        at, corners, uvs, slot, near = thin(p, share.get(p, 1.0), show, (lambda c: c.z > neck) if p is skin else None)
         here = place(at)
         normals = glb.smooth(here, corners)
         # All the skin lies in one picture or in one for each part of it, side by side

@@ -69,7 +69,7 @@ assert state() == before, "the scene has to stay as it was"
 with zipfile.ZipFile(file) as z:
     names, everything = z.namelist(), b"".join(z.read(n) for n in z.namelist())
     card = json.loads(z.read("my_people/mod.json"))
-    assert b'"Locks_Hair"' in z.read(f"my_people/people/{grown[0]}.glb"), "hair of strands has a hidden mesh"
+    assert b'"Locks_Hair_Ribbons"' in z.read(f"my_people/people/{grown[0]}.glb"), "hair of strands has a hidden mesh"
 assert sorted(names) == sorted(["my_people/mod.json", "my_people/_sources.json", f"my_people/people/{grown[0]}.glb", *(f"my_people/portraits/{grown[0]}/{m}.png" for m in check.MOODS)]), names
 assert (card["id"], card["version"], card["license"], card["maker"]) == ("my_people", "1.0", "All rights reserved", "Somebody"), card
 for private in (SECRET, "scene.blend", os.path.expanduser("~"), os.path.basename(os.path.expanduser("~")) + "/", bpy.app.tempdir):

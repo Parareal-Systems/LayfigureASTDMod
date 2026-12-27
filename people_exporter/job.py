@@ -22,6 +22,8 @@ def person(arm, who, look, color, mod, only=None):
         p.obj.hide_set(False)
     if figure.white_eyes(pieces):
         print("NOTE The middle of the eyes is white. Put the material of the iris on once more, and export again", flush=True)
+    for line in figure.solid(pieces):
+        print(f"NOTE {line}", flush=True)
     face = figure.Face(arm, pieces)
     if only != "portraits":
         print("STEP The body and its nine faces", flush=True)
@@ -30,7 +32,7 @@ def person(arm, who, look, color, mod, only=None):
         body.capture(pieces, face.faces, face.put)
         os.makedirs(os.path.join(mod, "people"), exist_ok=True)
         path = os.path.join(mod, "people", who + ".glb")
-        body.write(path + ".new", arm, pieces, look.get("tall"), look.get("triangles", 40_000), look.get("pictures", 1024))
+        body.write(path + ".new", arm, pieces, look.get("tall"), look.get("triangles", 48_000), look.get("pictures", 1024))
         os.replace(path + ".new", path)                  # the game may be reading the folder
     if only != "body":
         folder = os.path.join(mod, "portraits", who)

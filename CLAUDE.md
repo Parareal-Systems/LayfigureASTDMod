@@ -33,7 +33,7 @@ python3 -m people_exporter.check MOD --game ../and-so-they-did/content
 - **Blender 5.3 shows the first change of a new shape key only with the next one.** `figure.Face` touches all keys once, or every face has the one before it on top.
 - **The skin of a closet has no trunk in its model, and none in its pictures** (`Piece.shown`). The library's own small pictures of skins aren't used: they show more than a face.
 - **Never change the scene in `ui.py`.** All of that happens in the second Blender.
-- **Hair of strands** is a hidden mesh without faces, and curves beside it that show it, with a material from a modifier. `figure.strands` finds them.
+- **Hair of strands** is a hidden mesh without faces, and curves beside it that show it, with a material from a modifier. `figure.strands` finds them, and `hair.py` makes ribbons of them, with a cap under all hair.
 - **What Blender works out lives only as long as somebody holds it:** keep `evaluated_geometry()` in a variable while its parts are used.
 - **`sheets.py` changes Layfigure's functions while Blender runs,** and none of its files. It leaves a Layfigure alone that does it right by itself.
 
