@@ -64,7 +64,7 @@ print(facts, wrong)
 assert not wrong, wrong
 assert count == facts["triangles"] <= 21_000 and len(facts["faces"]) == 9 and facts["dyed"] >= 1
 j, data = check.look(out)
-assert "Locks_Hair" in [m["name"] for m in j["meshes"]]
+assert {"Locks_Hair_Ribbons", "Hair_Under"} <= {m["name"] for m in j["meshes"]}, "strands become ribbons, with a cap under them"
 head = next(m for m in j["meshes"] if m["name"] == "Head")
 top = max(check.numbers(j, data, p["attributes"]["POSITION"])[:, 1].max() for p in head["primitives"])
 assert abs(top - 1.8) < 0.02, top

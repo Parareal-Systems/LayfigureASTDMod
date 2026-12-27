@@ -25,18 +25,19 @@ import numpy as np
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
-from . import body, glb
+from . import body, glb, hair
 
 # The same words as in Closets.cs of the game, which refuses a closet with one of them
 YOUNG = re.compile(r"young|child|\bkids?\b|teen|toddler|\bbaby|\bbabies|infant|preteen|adolescen|juvenile|\bminor\b|school ?(girl|boy)|\blolis?\b|\bshotas?\b|\bages?\b|\byears? old\b|\b\d+ ?(yo|yrs?|years?)\b", re.I)
 SMALLEST, TALL = 1.5, (1.5, 2.0)                         # meters
 HEAD_SHARE = 1.1                                         # a head this much larger for the body than at the start is a child's
+HAIRY = 0.3                                              # hair that covers less of where it grows is only a bun or a beard
 COVERS = 0.85                                            # so much of the trunk has to be under clothes, as in body.write
 MOVES = 3e-4                                             # meters: a point that moves less stays where it is
 # So far over the skin a piece lies at least, in meters: a shirt over trousers, and a jacket over a shirt
 OVER = {"shoes": 0.002, "bottom": 0.004, "whole": 0.006, "top": 0.006, "extra": 0.009}
 DEEP = 0.035                                             # skin that is so far over the cloth is meant to be under it
-TRIANGLES = {"skin": 15_000, "eyes": 1_600, "mouth": 2_200, "brows": 2_400, "lashes": 1_800, "hair": 9_000, "top": 6_500, "bottom": 5_000, "whole": 10_000, "shoes": 3_500, "extra": 2_000}
+TRIANGLES = {"skin": 15_000, "eyes": 1_600, "mouth": 2_200, "brows": 2_400, "lashes": 1_800, "hair": 24_000, "top": 6_500, "bottom": 5_000, "whole": 10_000, "shoes": 3_500, "extra": 2_000}
 SLOTS = {"top": r"shirt|top|blouse|sweater|hoodie|jacket|coat|cardigan|vest|tee|tank|polo|tunic|pullover|blazer|bra\b",
          "bottom": r"pants?|jeans|trousers|shorts?|skirt|leggings|chinos|slacks|kilt|bottoms?",
          "whole": r"dress|gown|jumpsuit|bodysuit|robe|overalls?|romper|catsuit|kimono|onesie|suit",
@@ -198,7 +199,7 @@ class Files:
                 continue
             name = surface(kind, material)
             if name not in self.found:
-                body.take_material(self, name, material, piece, size if name.lower() in ("skin.head", "skin.skin") else size // 2, tmp)
+                body.take_material(self, name, material, piece, size if name.lower() in ("skin.head", "skin.skin") or piece.kind == "hair" and not piece.made_for else size // 2, tmp)
         return self.found
 
     def small(self, path, tmp):
@@ -257,6 +258,7 @@ class Tailor:
         self.joints = source.joints()
         self.above, self.neckline, self.trunk = body.trunk_of(self.skin, self.main, self.joints)
         self.sole = self.skin.calm[:, 2].min()
+        self.eyes = np.concatenate([p.calm for p in self.pieces if kind_of(p) == "eyes"])
         self.surface = BVHTree.FromPolygons([Vector(c) for c in self.skin.calm], [f.vertices[:] for f in self.skin.obj.data.polygons])
         self.shifts, self.joint_shifts = {p: {} for p in self.pieces}, {}
         self.regions = self._regions()
@@ -405,8 +407,14 @@ class Tailor:
                     hidden, _ = body.covered(self.skin, [piece], self.neckline, DEEP)
                 name = garment.name if len(objects) == 1 else o.name
                 found.append((piece, name, "hair" if garment.hair else self._slot(garment, name, hidden), hidden))
-            if garment.hair and len(found) > 1:              # its locks, its bun and its cap are one thing to put on
-                self._write(garment, found[0][0], garment.name, "hair", np.any([f[3] for f in found], 0), most, [f[0] for f in found[1:]])
+            if garment.hair and found:                       # its locks, its bun and its cap are one thing to put on
+                locks, grown = hair.ready([f[0] for f in found], self.skin, self.weight[self.skin], lambda p: body.weights(p.obj, self.into), self.eyes, TRIANGLES["hair"] * 0.8)
+                if grown < HAIRY:
+                    self.say(f"NOTE left out: {garment.name}, which covers {grown:.0%} of where hair grows. It goes over other hair, and people wear only one")
+                    return
+                self.weight |= {p: p.weights for p in locks if p.made_for}
+                self._write(garment, locks[0], garment.name, "hair", np.zeros(len(self.skin.calm), bool), most, locks[1:])
+                self.say(f"HAIR {garment.name}: {sum(1 for p in locks if not p.made_for)} parts of its own, {', '.join(f'{p.obj.name} {len(p.obj.data.polygons) * 2}' for p in locks if p.made_for)}, covers {grown:.0%} of where hair grows")
                 return
             for slot in ("top", "bottom", "whole", "shoes"):   # of two shirts, the one over the other comes on top as something more
                 same = sorted((f for f in found if f[2] == slot), key=lambda f: -f[3].sum())
@@ -461,7 +469,7 @@ class Tailor:
 
     def _write(self, garment, piece, name, slot, hidden, most, more=()):
         """more: other parts of the same hair, which go into the same file."""
-        follow = [s for s in self.sliders if getattr(self.source, "follows", False) or s.key is None]  # (a part of a head is known on the skin only)
+        follow = [s for s in self.sliders if getattr(self.source, "follows", False) or s.key is None or piece.made_for]  # (a part of a head is known on the skin only)
         shifts = {s.id + sign: by[piece].astype(np.float32) for s in self.sliders if s not in follow for sign, (by, _, _) in self._measure(s, [piece]).items()}
         self.source.shape(None, 0)
         inner = np.zeros(len(hidden), bool)
@@ -471,18 +479,24 @@ class Tailor:
         one = id_of(shown(name), self.taken)
         out = Shapes()
         all_ = [piece, *more]
-        count = [sum(len(f.vertices) - 2 for f in p.obj.data.polygons) or 10 * body.RIBBONS for p in all_]
-        part = [min(1.0, max(c / sum(count), 0.04)) for c in count]
+        count = [sum(len(f.vertices) - 2 for f in p.obj.data.polygons) for p in all_]
+        # Beside hair of strands, pins and pearls with a million triangles get only a few
+        room, own = TRIANGLES[slot], [c for p, c in zip(all_, count) if not p.made_for]
+        room = room * 0.2 if any(p.made_for and not len(p.made_for.obj.data.polygons) for p in all_) else room
+        part = [1.0 if p.made_for else min(1.0, room / TRIANGLES[slot] * max(c ** 0.5 / sum(o ** 0.5 for o in own), 0.04)) for p, c in zip(all_, count)]
         if not [p for p, share in zip(all_, part) if self._patches(out, p, p.obj.name if more else name, slot, TRIANGLES[slot] * share, shifts if p is piece else {}, follow=self.sliders if more else follow)]:
             return
         out.save(os.path.join(self.folder, self.name, one + ".glb"))
         kind = "hair" if slot == "hair" and "cap" not in name.lower() else "wear"
 
         def surfaces():
+            for p in all_:
+                if p.made_for:
+                    hair.color_again(p)
             return {k: v for p in all_ for k, v in self.files.of(p, "wear" if more and "cap" in p.obj.name.lower() else kind, self.size, self.tmp).items()}
         entry = {"id": one, "name": shown(name), "slot": slot, "model": f"{self.name}/{one}.glb", "surfaces": surfaces()} | self.files.small(garment.picture, self.tmp)
         paints, ids = [], set()
-        for paint, picture in self.source.paints(piece.obj, "wear", 0 if more else most):    # (the game colors hair by itself)
+        for paint, picture in self.source.paints(piece.obj, "wear", 0 if piece.made_for or any(not p.made_for for p in more) else most):    # (the game colors hair by itself)
             now = surfaces()
             if now != entry["surfaces"] and now not in [p["surfaces"] for p in paints]:
                 paints.append({"id": id_of(shown(paint), ids), "name": shown(paint), "surfaces": now} | self.files.small(picture, self.tmp))
@@ -493,19 +507,16 @@ class Tailor:
 
     def _patches(self, out, piece, name, slot, budget, shifts, faces=None, follow=()):
         """The triangles of a piece, fewer of them, with what moves them."""
-        if len(piece.obj.data.polygons):
-            clear = np.array([m is None or body.seen_through(m) for m in piece.obj.data.materials] or [False])
-            slots = np.array([f.material_index for f in piece.obj.data.polygons])
-            show = ~clear[np.minimum(slots, len(clear) - 1)]
-            if not show.any():
-                return False
-            count = sum(len(f.vertices) - 2 for f, s in zip(piece.obj.data.polygons, show) if s)
-            whole = count <= 800 or body.of_strips(piece)
-            if whole and count > budget * 1.5:
-                show = body.largest(piece, show, budget * 1.5)
-            at, corners, uvs, which, near = body.thin(piece, 1.0 if whole else min(1.0, budget / count), show)
-        else:
-            at, corners, uvs, which, near = body.ribbons(piece, max(60, min(body.RIBBONS, round(budget / 10))))
+        clear = np.array([m is None or body.seen_through(m) for m in piece.obj.data.materials] or [False])
+        slots = np.array([f.material_index for f in piece.obj.data.polygons])
+        show = ~clear[np.minimum(slots, len(clear) - 1)]
+        if not show.any():
+            return False
+        count = sum(len(f.vertices) - 2 for f, s in zip(piece.obj.data.polygons, show) if s)
+        whole = piece.made_for or count <= 800 or body.of_strips(piece)
+        if whole and not piece.made_for and count > budget * 1.5:
+            show = body.largest(piece, show, budget * 1.5)
+        at, corners, uvs, which, near = body.thin(piece, 1.0 if whole else min(1.0, budget / count), show)
         kind = kind_of(piece) if piece.kind != "wear" else "wear"
         kind = "wear" if kind == "hair" and "cap" in name.lower() else kind
         weight = self.weight[piece] if piece in self.weight else body.weights(piece.obj, self.into)
@@ -648,6 +659,8 @@ def build(source, name, title, folder, mod, most, say=print, size=1024):
         now = dict(tailor.files.of(p, kind, size, tailor.tmp))
         if kind == "brows":
             now = {k: v | {"color": "#3a2a20"} for k, v in now.items()}
+        if kind == "lashes" and not any(v["holes"] for v in now.values()):
+            say("NOTE The lashes have no picture that says where there are none, so they are solid. Add a material for eyelashes to \"add\"")
         surfaces |= now
     skins = tailor.paint(tailor.skin, "skin", most.get("skins", 12))
     closet = {"id": f"{mod}.{name}", "name": title, "body": f"{name}/body.glb", "tall": list(TALL), "sliders": tailor.put_away(), "skins": skins, "eyes": eyes, "surfaces": surfaces,

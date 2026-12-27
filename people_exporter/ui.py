@@ -79,7 +79,7 @@ class PeopleExporterSettings(bpy.types.PropertyGroup):
     own_brows: BoolProperty(name="Brow Color", description="Give the brows a color of their own. Otherwise they follow the hair")
     brows: FloatVectorProperty(name="Brow Color", subtype="COLOR_GAMMA", size=3, min=0, max=1, default=(0.22, 0.14, 0.1))
     portraits: BoolProperty(name="Portraits", description="Also take the eight pictures for the top left of the screen", default=True)
-    triangles: IntProperty(name="Triangles", description="About how many the body has. The game's own people have 28,000, and above 50,000 it warns", default=40_000, min=5_000, max=49_000)
+    triangles: IntProperty(name="Triangles", description="About how many the body has. The game's own people have 28,000, and above 50,000 it warns", default=48_000, min=5_000, max=49_000)
     pictures: EnumProperty(name="Textures", description="The width of the face's texture. The others have half", default="1024", items=[(s, s, "") for s in ("512", "1024", "2048")])
     name: StringProperty(name="Name", description="What the mod is called in the game's list", default="")
     id: StringProperty(name="Id", description="Small letters, digits and _. Two mods with the same id can't be used at once", default="")

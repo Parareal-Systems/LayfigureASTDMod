@@ -69,12 +69,12 @@ And for each person:
 | Field | What it says | Without it |
 | --- | --- | --- |
 | `figure` | The figure, by its path in the library | It is needed |
-| `add` | Everything else: eyes, mouth, lashes, brows, skin, hair, clothes, in the order they are put on. What is under `*` comes first | Nothing |
+| `add` | Everything else: eyes, mouth, lashes, brows, skin, hair, clothes, in the order they are put on. What is under `*` comes first, and hair always last: a skin that is put on after it would paint over its cap. The base lashes need one of the materials for eyelashes, or they are solid | Nothing |
 | `dye` | Pieces of clothing that take the person's own color in the game, by a part of their name | None |
 | `hair_color`, `brow_color` | Such as `4a2f22`. The brows follow the hair | As the hair is |
 | `hair` | Parts of names that mean hair | `hair` and `cap` |
 | `tall` | In meters | As the figure is |
-| `triangles` | About how many | 40000 |
+| `triangles` | About how many. A third of them is for hair of strands | 48000 |
 | `pictures` | The width of the face's picture; the others have half | 1024 |
 | `portrait` | The width of the portraits | 320 |
 
@@ -99,7 +99,7 @@ As with `convert.py`, get this whole folder: the add-on's `.zip` doesn't have it
 | --- | --- | --- |
 | `layfigure`, `libraries`, `mods`, `maker` | As in `cast.json` | They are needed, but for `maker` |
 | `name` | What the closet is called in the game | My library |
-| `figure`, `add` | The figure, with its eyes, mouth, lashes, brows and first skin, and without hair and clothes | They are needed |
+| `figure`, `add` | The figure, with its eyes, mouth, lashes and a material for them, brows and first skin, and without hair and clothes | They are needed |
 | `start` | Sliders that are always on, by their names, such as `{"Base Feminine": 0.5}` | The figure as it is |
 | `people` | Parts of names: only these characters become sliders | As many different ones as `most` allows |
 | `clothes` | Beginnings of paths: only clothes from there | All that are made for the figure |
@@ -145,6 +145,7 @@ Everything a person needs is inside, taken from your library while it is made: t
 | `figure.py` | What belongs to a figure, its nine faces, its rest and its portraits |
 | `sheets.py` | Puts the iris where the eye is, and the white of the eye behind it |
 | `body.py` | Turns a dressed figure into a body for a game: nine faces as shapes, fewer triangles, few materials, small pictures. Brows and lashes are single hairs, so they are never thinned out |
+| `hair.py` | Hair for a game: strands become ribbons with strands drawn on them, and a cap in the color of the hair lies under all of it, so that no skin shows between them |
 | `glb.py`, `bones.json` | Writes the `.glb`, with the bones the game's motions need, measured from the free library the motions are from (CC0) |
 | `bundle.py` | The mod's card, where everything is from, and the `.zip` |
 | `check.py` | Reads a finished mod and says what doesn't fit |
